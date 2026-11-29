@@ -1,5 +1,6 @@
 package br.edu.ifce.registroimoveis.blockchain;
 
+import br.edu.ifce.registroimoveis.blockchain.core.BlockchainService;
 import java.net.URI;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,16 @@ class BlockchainNodeApplicationTests {
 
     @Autowired
     private NodeProperties node;
+
+    @Autowired
+    private BlockchainService blockchain;
+
+    @Test
+    void blockchainStartsWithAValidGenesisBlock() {
+        assertThat(blockchain.size()).isEqualTo(1);
+        assertThat(blockchain.lastBlock().index()).isZero();
+        assertThat(blockchain.validate().valid()).isTrue();
+    }
 
     @Test
     void contextLoadsWithConfiguredNode() {

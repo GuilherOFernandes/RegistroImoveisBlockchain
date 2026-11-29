@@ -4,7 +4,7 @@
 
 Projeto acadêmico da disciplina de Sistemas Distribuídos do curso de Ciência da Computação do IFCE, voltado ao registro e à transferência de propriedades de imóveis por meio de uma blockchain privada simplificada.
 
-A implementação atual disponibiliza a infraestrutura distribuída, uma página inicial com identificação da instância web e endpoints de identificação e saúde dos serviços. O registro de imóveis e os mecanismos de blockchain e replicação ainda não estão implementados.
+A implementação atual disponibiliza a infraestrutura distribuída, uma página inicial com identificação da instância web, endpoints de identificação e saúde dos serviços e o núcleo de uma blockchain em memória. O registro de imóveis, a persistência e a replicação entre nós ainda não estão implementados.
 
 ## Tecnologias utilizadas
 
@@ -32,6 +32,12 @@ O ambiente possui seis serviços:
 Os serviços se comunicam por uma rede Docker interna. Somente o HAProxy publica a porta 8080 no computador. Cada nó blockchain possui um volume independente reservado para armazenamento; as instâncias web não persistem dados de imóveis.
 
 O HAProxy retira instâncias web indisponíveis do balanceamento e as reintegra após a recuperação. A execução da aplicação web não depende da disponibilidade dos nós blockchain.
+
+O núcleo da blockchain fica no pacote `core` da aplicação `blockchain-node`. Cada bloco imutável contém `index`, `timestamp` em UTC, `data`, `previousHash` e `hash`. Todos os nós iniciam com o mesmo bloco gênese, com índice zero, data fixa em `2026-01-01T00:00:00Z`, conteúdo fixo e hash anterior de 64 zeros.
+
+O SHA-256 é calculado sobre um objeto JSON compacto em UTF-8 com os campos `index`, `timestamp`, `data` e `previousHash`, nessa ordem, sem incluir `hash`. O timestamp usa a representação ISO-8601 do `Instant`. As propriedades dos objetos em `data` são ordenadas por nome recursivamente, inclusive dentro de arrays; a ordem dos elementos dos arrays é preservada. Números decimais são normalizados sem zeros finais ou expoentes, de modo que `1` e `1.0` produzam a mesma representação. Essa é uma convenção própria do projeto, não uma implementação do RFC 8785. Ao desserializar dados numéricos de alta precisão, deve-se preservar os decimais com `USE_BIG_DECIMAL_FOR_FLOATS` do Jackson.
+
+A criação de um candidato não altera a cadeia. A inclusão local valida o candidato em relação à cadeia atual e é sincronizada para rejeitar candidatos obsoletos. Não há endpoints de escrita nem confirmação distribuída. A validação verifica o gênese, os índices, os hashes e os vínculos entre blocos; uma cadeia com todos os hashes e vínculos recalculados pode passar nessa verificação estrutural.
 
 ## Pré-requisitos
 
@@ -76,7 +82,7 @@ O build das imagens executa os testes automatizados das duas aplicações. Para 
 docker compose --progress plain build --no-cache web1 blockchain1
 ```
 
-Os testes verificam a inicialização das aplicações, a configuração das instâncias e dos nós, a página inicial e os endpoints de identificação e saúde.
+Os testes verificam a inicialização das aplicações, a configuração das instâncias e dos nós, a página inicial e os endpoints de identificação e saúde. Também cobrem hashes determinísticos, bloco gênese, encadeamento, integridade, serialização JSON, proteção dos dados e inclusões concorrentes.
 
 Com os serviços iniciados, execute o roteiro de infraestrutura no PowerShell:
 
