@@ -4,7 +4,7 @@
 
 Projeto acadêmico da disciplina de Sistemas Distribuídos do curso de Ciência da Computação do IFCE, voltado ao registro e à transferência de propriedades de imóveis por meio de uma blockchain privada simplificada.
 
-A implementação atual disponibiliza a infraestrutura distribuída, uma página inicial com identificação da instância web, endpoints de identificação e saúde dos serviços e o núcleo de uma blockchain em memória. O registro de imóveis, a persistência e a replicação entre nós ainda não estão implementados.
+A implementação atual disponibiliza a infraestrutura distribuída, uma página inicial com identificação da instância web, endpoints de identificação e saúde e uma blockchain em memória com operações internas de cadastro, listagem, transferência e histórico de imóveis. Essas operações ainda não estão disponíveis na interface gráfica ou por endpoints imobiliários. Persistência e replicação entre nós não estão implementadas.
 
 ## Tecnologias utilizadas
 
@@ -38,6 +38,10 @@ O núcleo da blockchain fica no pacote `core` da aplicação `blockchain-node`. 
 O SHA-256 é calculado sobre um objeto JSON compacto em UTF-8 com os campos `index`, `timestamp`, `data` e `previousHash`, nessa ordem, sem incluir `hash`. O timestamp usa a representação ISO-8601 do `Instant`. As propriedades dos objetos em `data` são ordenadas por nome recursivamente, inclusive dentro de arrays; a ordem dos elementos dos arrays é preservada. Números decimais são normalizados sem zeros finais ou expoentes, de modo que `1` e `1.0` produzam a mesma representação. Essa é uma convenção própria do projeto, não uma implementação do RFC 8785. Ao desserializar dados numéricos de alta precisão, deve-se preservar os decimais com `USE_BIG_DECIMAL_FOR_FLOATS` do Jackson.
 
 A criação de um candidato não altera a cadeia. A inclusão local valida o candidato em relação à cadeia atual e é sincronizada para rejeitar candidatos obsoletos. Não há endpoints de escrita nem confirmação distribuída. A validação verifica o gênese, os índices, os hashes e os vínculos entre blocos; uma cadeia com todos os hashes e vínculos recalculados pode passar nessa verificação estrutural.
+
+As regras imobiliárias ficam no pacote `property`, separado do núcleo genérico. A blockchain é a única fonte dos registros: listagens e históricos são reconstruídos na ordem dos blocos, sem coleção persistente adicional. As datas oficiais vêm dos timestamps dos blocos. Operações desconhecidas, malformadas ou semanticamente inconsistentes interrompem a consulta com erro de domínio, mesmo que os hashes sejam válidos.
+
+Identificadores, endereços e nomes usam normalização Unicode NFC, remoção de espaços nas extremidades e redução de sequências de espaços a um único espaço. Identificadores são convertidos para maiúsculas com `Locale.ROOT`. Os nomes preservam a grafia informada, mas são comparados sem diferenciar maiúsculas de minúsculas; acentos permanecem significativos. A preparação de candidatos não altera a cadeia. A inclusão interna local revalida a operação e usa o mesmo monitor da blockchain para coordenar validação, criação e inclusão, sem representar confirmação distribuída.
 
 ## Pré-requisitos
 
@@ -82,7 +86,7 @@ O build das imagens executa os testes automatizados das duas aplicações. Para 
 docker compose --progress plain build --no-cache web1 blockchain1
 ```
 
-Os testes verificam a inicialização das aplicações, a configuração das instâncias e dos nós, a página inicial e os endpoints de identificação e saúde. Também cobrem hashes determinísticos, bloco gênese, encadeamento, integridade, serialização JSON, proteção dos dados e inclusões concorrentes.
+Os testes verificam a inicialização das aplicações, a configuração das instâncias e dos nós, a página inicial e os endpoints de identificação e saúde. Também cobrem hashes determinísticos, bloco gênese, encadeamento, integridade, serialização JSON, proteção dos dados e inclusões concorrentes, além das regras de cadastro, transferência, reconstrução dos imóveis e histórico de propriedade.
 
 Com os serviços iniciados, execute o roteiro de infraestrutura no PowerShell:
 
