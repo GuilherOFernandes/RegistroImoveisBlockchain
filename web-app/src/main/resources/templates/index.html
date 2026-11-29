@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Registro de Imóveis em Blockchain</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+    <script defer th:src="@{/js/app.js}"></script>
+</head>
+<body>
+<main>
+    <p class="eyebrow">IFCE · Sistemas Distribuídos</p>
+    <h1>Registro de Imóveis em Blockchain</h1>
+    <p>Infraestrutura inicial de um sistema distribuído para registro e transferência de imóveis.</p>
+    <section aria-labelledby="instance-title">
+        <h2 id="instance-title">Instância responsável por esta página</h2>
+        <p class="instance" th:text="${instanceId}">WEB-LOCAL</p>
+        <p>Recarregue a página para observar o balanceamento entre as instâncias disponíveis.</p>
+        <button id="reload" type="button" hidden>Recarregar página</button>
+    </section>
+    <p class="note">Tarefa 01: estrutura e infraestrutura. As funcionalidades imobiliárias e a blockchain serão implementadas em etapas futuras.</p>
+</main>
+</body>
+</html>

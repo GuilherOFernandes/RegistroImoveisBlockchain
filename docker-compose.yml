@@ -1,0 +1,88 @@
+name: registro-imoveis-blockchain
+
+x-java-service: &java-service
+  restart: unless-stopped
+  mem_limit: 512m
+  cpus: 1.0
+  networks:
+    - internal
+
+x-node-environment: &node-environment
+  COORDINATOR_URL: http://blockchain1:8080
+  REPLICA_URLS: http://blockchain2:8080,http://blockchain3:8080
+  STORAGE_DIRECTORY: /app/data
+
+services:
+  haproxy:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks:
+      - internal
+      - ingress
+    mem_limit: 128m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  web1:
+    <<: *java-service
+    build: ./web-app
+    image: registro-imoveis-web:local
+    environment:
+      INSTANCE_ID: WEB-01
+
+  web2:
+    <<: *java-service
+    image: registro-imoveis-web:local
+    environment:
+      INSTANCE_ID: WEB-02
+
+  blockchain1:
+    <<: *java-service
+    build: ./blockchain-node
+    image: registro-imoveis-node:local
+    environment:
+      <<: *node-environment
+      NODE_ID: BLOCKCHAIN-01
+      NODE_ROLE: COORDENADOR
+    volumes:
+      - blockchain1-data:/app/data
+
+  blockchain2:
+    <<: *java-service
+    image: registro-imoveis-node:local
+    environment:
+      <<: *node-environment
+      NODE_ID: BLOCKCHAIN-02
+      NODE_ROLE: REPLICA
+    volumes:
+      - blockchain2-data:/app/data
+
+  blockchain3:
+    <<: *java-service
+    image: registro-imoveis-node:local
+    environment:
+      <<: *node-environment
+      NODE_ID: BLOCKCHAIN-03
+      NODE_ROLE: REPLICA
+    volumes:
+      - blockchain3-data:/app/data
+
+networks:
+  internal:
+    internal: true
+  ingress:
+    driver: bridge
+
+volumes:
+  blockchain1-data:
+  blockchain2-data:
+  blockchain3-data:

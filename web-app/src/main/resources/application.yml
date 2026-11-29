@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: web-app
+app:
+  instance:
+    id: ${INSTANCE_ID:WEB-LOCAL}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

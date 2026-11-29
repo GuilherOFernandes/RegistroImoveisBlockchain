@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: blockchain-node
+blockchain:
+  node:
+    id: ${NODE_ID:BLOCKCHAIN-LOCAL}
+    role: ${NODE_ROLE:REPLICA}
+    coordinator-url: ${COORDINATOR_URL:http://blockchain1:8080}
+    replica-urls: ${REPLICA_URLS:http://blockchain2:8080,http://blockchain3:8080}
+    storage-directory: ${STORAGE_DIRECTORY:./data}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
