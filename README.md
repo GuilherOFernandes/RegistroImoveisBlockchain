@@ -4,7 +4,7 @@
 
 Projeto acadêmico da disciplina de Sistemas Distribuídos do curso de Ciência da Computação do IFCE, voltado ao registro e à transferência de propriedades de imóveis por meio de uma blockchain privada simplificada.
 
-A implementação atual disponibiliza a infraestrutura distribuída, uma página inicial com identificação da instância web, endpoints de identificação e saúde e uma blockchain em memória com operações internas de cadastro, listagem, transferência e histórico de imóveis. Essas operações ainda não estão disponíveis na interface gráfica ou por endpoints imobiliários. Persistência e replicação entre nós não estão implementadas.
+A implementação atual disponibiliza a infraestrutura distribuída, uma página inicial com identificação da instância web e consultas REST de imóveis, histórico, blockchain e disponibilidade dos nós. A blockchain permanece em memória. As operações internas de cadastro e transferência possuem contratos REST, mas sua confirmação está bloqueada enquanto não houver confirmação distribuída por maioria. Não há interface gráfica imobiliária, persistência ou replicação entre nós.
 
 ## Tecnologias utilizadas
 
@@ -33,15 +33,17 @@ Os serviços se comunicam por uma rede Docker interna. Somente o HAProxy publica
 
 O HAProxy retira instâncias web indisponíveis do balanceamento e as reintegra após a recuperação. A execução da aplicação web não depende da disponibilidade dos nós blockchain.
 
-O núcleo da blockchain fica no pacote `core` da aplicação `blockchain-node`. Cada bloco imutável contém `index`, `timestamp` em UTC, `data`, `previousHash` e `hash`. Todos os nós iniciam com o mesmo bloco gênese, com índice zero, data fixa em `2026-01-01T00:00:00Z`, conteúdo fixo e hash anterior de 64 zeros.
+O pacote `core` mantém blocos imutáveis com `index`, `timestamp` em UTC, `data`, `previousHash` e `hash`. O gênese é idêntico em todos os nós: índice zero, timestamp `2026-01-01T00:00:00Z`, conteúdo fixo e hash anterior de 64 zeros. O SHA-256 usa JSON compacto em UTF-8 com os quatro primeiros campos, nessa ordem. As propriedades de `data` são ordenadas recursivamente, arrays preservam sua ordem e números decimais são normalizados sem zeros finais ou expoentes. Dados numéricos são desserializados preservando a precisão decimal.
 
-O SHA-256 é calculado sobre um objeto JSON compacto em UTF-8 com os campos `index`, `timestamp`, `data` e `previousHash`, nessa ordem, sem incluir `hash`. O timestamp usa a representação ISO-8601 do `Instant`. As propriedades dos objetos em `data` são ordenadas por nome recursivamente, inclusive dentro de arrays; a ordem dos elementos dos arrays é preservada. Números decimais são normalizados sem zeros finais ou expoentes, de modo que `1` e `1.0` produzam a mesma representação. Essa é uma convenção própria do projeto, não uma implementação do RFC 8785. Ao desserializar dados numéricos de alta precisão, deve-se preservar os decimais com `USE_BIG_DECIMAL_FOR_FLOATS` do Jackson.
+O pacote `property` reconstrói imóveis e históricos diretamente dos blocos, na ordem de cadastro, sem coleção persistente adicional. As datas vêm dos timestamps dos blocos. Identificadores, endereços e nomes usam Unicode NFC e espaços normalizados. Identificadores são convertidos para maiúsculas; nomes preservam sua grafia, mas são comparados sem distinguir maiúsculas e minúsculas. Acentos permanecem significativos. A criação de candidatos e a inclusão local são separadas e sincronizadas. A inclusão local não é utilizada pelas rotas REST.
 
-A criação de um candidato não altera a cadeia. A inclusão local valida o candidato em relação à cadeia atual e é sincronizada para rejeitar candidatos obsoletos. Não há endpoints de escrita nem confirmação distribuída. A validação verifica o gênese, os índices, os hashes e os vínculos entre blocos; uma cadeia com todos os hashes e vínculos recalculados pode passar nessa verificação estrutural.
+As consultas verificam integridade estrutural e consistência imobiliária. Operações desconhecidas ou inconsistentes geram erro, sem resultados parciais. O encadeamento por hashes não detecta toda adulteração: uma cadeia inteiramente recalculada pode passar na validação estrutural.
 
-As regras imobiliárias ficam no pacote `property`, separado do núcleo genérico. A blockchain é a única fonte dos registros: listagens e históricos são reconstruídos na ordem dos blocos, sem coleção persistente adicional. As datas oficiais vêm dos timestamps dos blocos. Operações desconhecidas, malformadas ou semanticamente inconsistentes interrompem a consulta com erro de domínio, mesmo que os hashes sejam válidos.
+O web-app tenta o coordenador e depois as réplicas na ordem configurada. O cabeçalho `X-Blockchain-Node` identifica a origem da resposta. Falhas de comunicação permitem tentar outro nó; erros de integridade interrompem a consulta. Um 404 do coordenador determina a inexistência do imóvel. Um 404 de réplica leva à próxima tentativa; se a conclusão permanecer incerta, a resposta é 503. Leituras de réplicas representam seu estado local, sem garantia de atualização distribuída.
 
-Identificadores, endereços e nomes usam normalização Unicode NFC, remoção de espaços nas extremidades e redução de sequências de espaços a um único espaço. Identificadores são convertidos para maiúsculas com `Locale.ROOT`. Os nomes preservam a grafia informada, mas são comparados sem diferenciar maiúsculas de minúsculas; acentos permanecem significativos. A preparação de candidatos não altera a cadeia. A inclusão interna local revalida a operação e usa o mesmo monitor da blockchain para coordenar validação, criação e inclusão, sem representar confirmação distribuída.
+POSTs são enviados uma única vez ao coordenador, sem redirecionamento ou tentativa em réplicas. Uma operação válida recebe 503 (`CONFIRMACAO_INDISPONIVEL`); erros de pré-validação mantêm seus códigos de domínio. Réplicas rejeitam escritas diretas com 409. Nenhuma rota inclui blocos. O monitoramento consulta cada nó individualmente, continua acessível durante indisponibilidade total e não determina integridade ou atualização da cadeia.
+
+`COORDINATOR_URL` e `REPLICA_URLS` configuram as URLs por nomes Docker. `HTTP_CONNECT_TIMEOUT` e `HTTP_READ_TIMEOUT` ajustam conexão e leitura, com padrões de `1s` e `2s`. No web-app, `COORDINATOR_ID` e `REPLICA_IDS` definem as identificações exibidas quando os nós estão indisponíveis. Os padrões correspondem ao Compose e não exigem ajustes para execução local.
 
 ## Pré-requisitos
 
@@ -64,6 +66,30 @@ docker compose up -d --wait --wait-timeout 180
 ```
 
 Acesse a aplicação em [http://localhost:8080](http://localhost:8080).
+
+As seguintes APIs são acessíveis pelo HAProxy e diretamente nos nós pela rede interna:
+
+| Método | Endpoint | Finalidade |
+|---|---|---|
+| GET | `/api/properties` | Listar imóveis confirmados localmente |
+| GET | `/api/properties/{id}/history` | Consultar histórico |
+| GET | `/api/blockchain` | Consultar a cadeia local |
+| GET | `/api/blockchain/validate` | Validar integridade e consistência imobiliária |
+| POST | `/api/properties` | Pré-validar cadastro; confirmação bloqueada |
+| POST | `/api/properties/{id}/transfer` | Pré-validar transferência; confirmação bloqueada |
+
+`GET /api/nodes` existe no web-app; `GET /api/node-info` identifica cada nó na rede interna. A página inicial, `/api/server-info` e `/actuator/health` continuam disponíveis. Erros usam o formato `{"codigo":"...","mensagem":"..."}` e os códigos HTTP 400, 404, 409, 500 ou 503, conforme a causa.
+
+Exemplos no PowerShell:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/nodes
+Invoke-RestMethod http://localhost:8080/api/blockchain
+Invoke-RestMethod http://localhost:8080/api/blockchain/validate
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/properties -ContentType 'application/json' -Body '{"imovelId":"IMV001","endereco":"Rua A, 100","proprietario":"Maria Silva"}'
+```
+
+Em uma execução inicial, a cadeia contém somente o gênese, a listagem é vazia e o cadastro retorna 503 sem alterar a cadeia. A transferência recebe um corpo como `{"novoProprietario":"João Santos"}`; o identificador é obtido do caminho da requisição.
 
 Para consultar o estado dos contêineres e os logs:
 
@@ -92,9 +118,12 @@ Com os serviços iniciados, execute o roteiro de infraestrutura no PowerShell:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Infrastructure.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-HttpCommunication.ps1
 ```
 
 O roteiro aguarda os serviços ficarem saudáveis, verifica o Round Robin, interrompe temporariamente `web1`, confirma o atendimento por `web2`, restaura `web1` e verifica sua reintegração. Também testa a comunicação HTTP interna com os três nós blockchain. A opção `-ExecutionPolicy Bypass` vale somente para o processo iniciado.
+
+O segundo roteiro verifica consultas pelo coordenador e pelas réplicas, desliga progressivamente os nós blockchain e confirma o tratamento da indisponibilidade total, o monitoramento e a independência dos health checks web. As escritas permanecem bloqueadas. Os nós são restaurados em um bloco `finally`, aguardando os seis serviços ficarem saudáveis. Os testes automatizados também cobrem timeouts, respostas inválidas, erros de domínio e ausência de repetição ou redirecionamento de POSTs.
 
 Para observar o balanceamento manualmente no PowerShell:
 

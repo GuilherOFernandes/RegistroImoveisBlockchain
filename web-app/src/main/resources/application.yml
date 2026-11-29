@@ -1,6 +1,16 @@
 spring:
   application:
     name: web-app
+  jackson:
+    deserialization:
+      use-big-decimal-for-floats: true
+blockchain:
+  coordinator-url: ${COORDINATOR_URL:http://blockchain1:8080}
+  replica-urls: ${REPLICA_URLS:http://blockchain2:8080,http://blockchain3:8080}
+  coordinator-id: ${COORDINATOR_ID:BLOCKCHAIN-01}
+  replica-ids: ${REPLICA_IDS:BLOCKCHAIN-02,BLOCKCHAIN-03}
+  connect-timeout: ${HTTP_CONNECT_TIMEOUT:1s}
+  read-timeout: ${HTTP_READ_TIMEOUT:2s}
 app:
   instance:
     id: ${INSTANCE_ID:WEB-LOCAL}

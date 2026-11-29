@@ -38,12 +38,16 @@ services:
     image: registro-imoveis-web:local
     environment:
       INSTANCE_ID: WEB-01
+      COORDINATOR_URL: http://blockchain1:8080
+      REPLICA_URLS: http://blockchain2:8080,http://blockchain3:8080
 
   web2:
     <<: *java-service
     image: registro-imoveis-web:local
     environment:
       INSTANCE_ID: WEB-02
+      COORDINATOR_URL: http://blockchain1:8080
+      REPLICA_URLS: http://blockchain2:8080,http://blockchain3:8080
 
   blockchain1:
     <<: *java-service

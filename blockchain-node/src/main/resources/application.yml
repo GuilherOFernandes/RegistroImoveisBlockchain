@@ -1,7 +1,13 @@
 spring:
   application:
     name: blockchain-node
+  jackson:
+    deserialization:
+      use-big-decimal-for-floats: true
 blockchain:
+  http:
+    connect-timeout: ${HTTP_CONNECT_TIMEOUT:1s}
+    read-timeout: ${HTTP_READ_TIMEOUT:2s}
   node:
     id: ${NODE_ID:BLOCKCHAIN-LOCAL}
     role: ${NODE_ROLE:REPLICA}
