@@ -1,6 +1,8 @@
 package br.edu.ifce.registroimoveis.web;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -11,6 +13,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "INSTANCE_ID=WEB-TESTE")
 class WebApplicationTests {
+    @ParameterizedTest
+    @CsvSource({"/imoveis,imoveis", "/imoveis/novo,cadastro", "/transferencia,transferencia", "/historico,historico", "/blockchain,blockchain", "/integridade,integridade", "/nos,nos"})
+    void pagesRenderNavigationAndTheServerInstanceWithoutDependingOnBlockchain(String path, String page) {
+        var response = http.getForEntity(path, String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).contains("data-page=\"" + page + "\"", "WEB-TESTE", "Instância desta página", "id=\"sidebar\"");
+    }
+
+    @Test void formsAndTransferConfirmationAreRenderedWithAccessibleLabels() {
+        assertThat(http.getForObject("/imoveis/novo", String.class)).contains("name=\"imovelId\"", "name=\"endereco\"", "name=\"proprietario\"", "[A-Za-z0-9_\\-]+");
+        assertThat(http.getForObject("/transferencia", String.class)).contains("name=\"novoProprietario\"", "id=\"transfer-dialog\"", "Confirmar transferência", "aria-labelledby=\"transfer-dialog-title\"");
+    }
     @Autowired
     private TestRestTemplate http;
 

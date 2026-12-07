@@ -1,24 +1,82 @@
 <!DOCTYPE html>
 <html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Registro de Imóveis em Blockchain</title>
-    <link rel="stylesheet" th:href="@{/css/style.css}">
-    <script defer th:src="@{/js/app.js}"></script>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light"><title th:text="${pageTitle} + ' | Registro de Imóveis em Blockchain'">Registro de Imóveis em Blockchain</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}"><script defer th:src="@{/js/app.js}"></script>
 </head>
-<body>
-<main>
-    <p class="eyebrow">IFCE · Sistemas Distribuídos</p>
-    <h1>Registro de Imóveis em Blockchain</h1>
-    <p>Infraestrutura inicial de um sistema distribuído para registro e transferência de imóveis.</p>
-    <section aria-labelledby="instance-title">
-        <h2 id="instance-title">Instância responsável por esta página</h2>
-        <p class="instance" th:text="${instanceId}">WEB-LOCAL</p>
-        <p>Recarregue a página para observar o balanceamento entre as instâncias disponíveis.</p>
-        <button id="reload" type="button" hidden>Recarregar página</button>
-    </section>
-    <p class="note">Tarefa 01: estrutura e infraestrutura. As funcionalidades imobiliárias e a blockchain serão implementadas em etapas futuras.</p>
-</main>
+<body th:attr="data-page=${page}">
+<svg class="icon-definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><path d="M4 21V5h10v16M14 10h6v11M2 21h20M8 9h2M8 13h2M8 17h2M17 14h1M17 18h1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-transfer" viewBox="0 0 24 24"><path d="M4 7h15m-5-5 5 5-5 5M20 17H5m5-5-5 5 5 5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-block" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7Zm0 10L3 7m9 5 9-5m-9 5v10"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 2 9 4v6c0 5-6 9-9 10-3-1-9-5-9-10V6Z"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="i-nodes" viewBox="0 0 24 24"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="m10.5 8-4 8m7-8 4 8M8 19h8"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7a9 9 0 1 0 1 8M20 3v5h-5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+</defs></svg>
+<a class="skip-link" href="#content">Pular para o conteúdo</a>
+<button class="sidebar-backdrop" id="menu-backdrop" aria-label="Fechar navegação" hidden></button>
+<aside class="sidebar" id="sidebar" aria-label="Menu principal">
+    <a class="brand" href="/"><span class="brand-symbol"><svg class="icon"><use href="#i-home"/></svg></span><span>Registro<span class="brand-subtitle">IMOBILIÁRIO</span></span></a>
+    <div class="sidebar-label">PRINCIPAL</div>
+    <nav>
+        <a href="/" th:classappend="${page == 'inicio'} ? 'active'" th:attr="aria-current=${page == 'inicio' ? 'page' : null}"><svg class="icon"><use href="#i-grid"/></svg>Visão geral</a>
+        <a href="/imoveis" th:classappend="${page == 'imoveis'} ? 'active'" th:attr="aria-current=${page == 'imoveis' ? 'page' : null}"><svg class="icon"><use href="#i-building"/></svg>Imóveis</a>
+        <a href="/imoveis/novo" th:classappend="${page == 'cadastro'} ? 'active'" th:attr="aria-current=${page == 'cadastro' ? 'page' : null}"><svg class="icon"><use href="#i-plus"/></svg>Cadastrar imóvel</a>
+        <a href="/transferencia" th:classappend="${page == 'transferencia'} ? 'active'" th:attr="aria-current=${page == 'transferencia' ? 'page' : null}"><svg class="icon"><use href="#i-transfer"/></svg>Transferir propriedade</a>
+        <a href="/historico" th:classappend="${page == 'historico'} ? 'active'" th:attr="aria-current=${page == 'historico' ? 'page' : null}"><svg class="icon"><use href="#i-clock"/></svg>Histórico</a>
+        <div class="sidebar-label nav-label">REDE E VALIDAÇÃO</div>
+        <a href="/blockchain" th:classappend="${page == 'blockchain'} ? 'active'" th:attr="aria-current=${page == 'blockchain' ? 'page' : null}"><svg class="icon"><use href="#i-block"/></svg>Blockchain</a>
+        <a href="/integridade" th:classappend="${page == 'integridade'} ? 'active'" th:attr="aria-current=${page == 'integridade' ? 'page' : null}"><svg class="icon"><use href="#i-shield"/></svg>Verificar integridade</a>
+        <a href="/nos" th:classappend="${page == 'nos'} ? 'active'" th:attr="aria-current=${page == 'nos' ? 'page' : null}"><svg class="icon"><use href="#i-nodes"/></svg>Nós da rede</a>
+    </nav>
+    <div class="sidebar-footer"><span class="private-dot"></span> Blockchain privada<p>IFCE · Sistemas Distribuídos</p></div>
+</aside>
+<div class="workspace">
+    <header class="topbar"><div class="topbar-left"><button type="button" class="icon-button mobile-menu" id="menu-toggle" aria-label="Abrir navegação" aria-controls="sidebar" aria-expanded="false"><svg class="icon"><use href="#i-menu"/></svg></button><span>Registro imobiliário</span><svg class="icon breadcrumb-arrow"><use href="#i-chevron"/></svg><strong th:text="${pageTitle}">Visão geral</strong></div><div class="instance"><span class="instance-label">Instância desta página</span><span class="instance-badge" th:text="${instanceId}">WEB-LOCAL</span></div></header>
+    <main id="content" class="main" tabindex="-1">
+        <noscript><div class="notice danger">Ative o JavaScript para consultar os dados e enviar operações. A navegação continua disponível.</div></noscript>
+        <div class="page-heading"><div><div class="eyebrow">REGISTRO DE IMÓVEIS COM BLOCKCHAIN</div><h1 th:text="${pageTitle}">Visão geral</h1><p th:switch="${page}"><span th:case="'inicio'">Seus registros e o estado da rede, em um só lugar.</span><span th:case="'imoveis'">Consulte os imóveis e acompanhe a propriedade atual.</span><span th:case="'cadastro'">Inclua um novo imóvel no registro compartilhado da rede.</span><span th:case="'transferencia'">Registre uma mudança de proprietário com histórico preservado.</span><span th:case="'historico'">Acompanhe cada mudança, do cadastro ao proprietário atual.</span><span th:case="'blockchain'">Explore os blocos confirmados e suas ligações.</span><span th:case="'integridade'">Confira a integridade da cadeia e a consistência dos registros.</span><span th:case="'nos'">Acompanhe a disponibilidade e o estado dos três nós.</span></p></div><button th:if="${page == 'inicio' || page == 'imoveis' || page == 'blockchain' || page == 'nos'}" class="button secondary" id="refresh-page" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Atualizar dados</button></div>
+        <div id="page-feedback" class="notice" role="status" aria-live="polite" hidden></div>
+
+        <section th:if="${page == 'inicio'}" aria-label="Resumo do registro">
+            <div class="welcome"><div><span class="welcome-label">PATRIMÔNIO COM RASTREABILIDADE</span><h2>Gestão de imóveis.<br>Histórico verificável.</h2><p>Cadastre imóveis, acompanhe transferências e consulte<br class="desktop-break"> os registros confirmados da rede.</p><div class="button-row"><a class="button white" href="/imoveis/novo"><svg class="icon"><use href="#i-plus"/></svg>Cadastrar imóvel</a><a class="welcome-link" href="/blockchain">Explorar blockchain <svg class="icon"><use href="#i-arrow"/></svg></a></div></div><div class="network-art" aria-hidden="true"><div class="art-line one"></div><div class="art-line two"></div><div class="art-node small top"><svg class="icon"><use href="#i-block"/></svg></div><div class="art-node main-node"><svg class="icon"><use href="#i-home"/></svg></div><div class="art-node small bottom"><svg class="icon"><use href="#i-shield"/></svg></div></div></div>
+            <div class="metrics">
+                <article class="metric"><div class="metric-top">Imóveis cadastrados<span class="metric-icon blue"><svg class="icon"><use href="#i-building"/></svg></span></div><strong id="metric-properties">—</strong><span class="metric-detail" id="metric-properties-note">Consultando registros…</span></article>
+                <article class="metric"><div class="metric-top">Blocos confirmados<span class="metric-icon violet"><svg class="icon"><use href="#i-block"/></svg></span></div><strong id="metric-blocks">—</strong><span class="metric-detail" id="metric-blocks-note">Inclui o bloco gênese</span></article>
+                <article class="metric"><div class="metric-top">Nós disponíveis<span class="metric-icon teal"><svg class="icon"><use href="#i-nodes"/></svg></span></div><strong id="metric-nodes">—</strong><span class="metric-detail" id="metric-nodes-note">Consultando a rede…</span></article>
+                <article class="metric"><div class="metric-top">Integridade da cadeia<span class="metric-icon green"><svg class="icon"><use href="#i-shield"/></svg></span></div><strong id="metric-integrity" class="metric-word">Consultando…</strong><span class="metric-detail" id="metric-integrity-note">Aguardando verificação</span></article>
+            </div>
+            <section class="panel"><div class="panel-heading"><div><h2>Imóveis recentes</h2><p>Últimos imóveis cadastrados na cadeia confirmada.</p></div><a class="text-link" href="/imoveis">Ver todos <svg class="icon"><use href="#i-arrow"/></svg></a></div><div id="properties-data" aria-live="polite" aria-busy="true"><div class="loading"><span class="spinner"></span>Consultando imóveis…</div></div></section>
+            <section class="panel network-panel"><div class="panel-heading"><div><h2>Estado da rede</h2><p id="nodes-updated">Atualização automática a cada 15 segundos.</p></div><a class="text-link" href="/nos">Ver detalhes <svg class="icon"><use href="#i-arrow"/></svg></a></div><div id="nodes-data" class="node-grid" aria-live="polite" aria-busy="true"><div class="loading"><span class="spinner"></span>Consultando nós…</div></div></section>
+        </section>
+
+        <section th:if="${page == 'imoveis'}" class="panel" aria-labelledby="properties-title"><div class="panel-heading"><div><h2 id="properties-title">Imóveis registrados</h2><p id="properties-summary">Consultando registros confirmados…</p></div><a class="button primary" href="/imoveis/novo"><svg class="icon"><use href="#i-plus"/></svg>Cadastrar imóvel</a></div><div class="table-tools"><label class="search-field"><svg class="icon"><use href="#i-search"/></svg><input id="property-search" type="search" placeholder="Buscar por identificador, endereço ou proprietário" aria-label="Buscar imóveis"></label><span class="muted" id="property-count"></span></div><div id="properties-data" aria-live="polite" aria-busy="true"><div class="loading"><span class="spinner"></span>Consultando imóveis…</div></div></section>
+
+        <div th:if="${page == 'cadastro'}" class="form-layout"><section class="panel form-panel"><div class="panel-heading"><div><span class="section-step">NOVO REGISTRO</span><h2>Dados do imóvel</h2><p>Todos os campos são obrigatórios.</p></div><span class="large-icon"><svg class="icon"><use href="#i-building"/></svg></span></div><form id="register-form" class="form-content"><div class="field"><label for="property-id">Identificador do imóvel</label><input id="property-id" name="imovelId" required pattern="[A-Za-z0-9_\-]+" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="Ex.: IMV-001" aria-describedby="id-help"><small id="id-help">Letras sem acento, números, hífen e underscore. O identificador deve ser único.</small></div><div class="field"><label for="property-address">Endereço</label><input id="property-address" name="endereco" required autocomplete="street-address" placeholder="Rua, número, bairro e cidade"></div><div class="field"><label for="property-owner">Proprietário</label><input id="property-owner" name="proprietario" required autocomplete="name" placeholder="Nome completo do proprietário"></div><div class="form-actions"><a class="button secondary" href="/imoveis">Voltar para imóveis</a><button class="button primary" type="submit"><svg class="icon"><use href="#i-plus"/></svg>Cadastrar imóvel</button></div></form></section><aside class="context-card"><span class="context-icon"><svg class="icon"><use href="#i-shield"/></svg></span><h2>Um registro, um histórico.</h2><p>O cadastro inicia o histórico de propriedade. As transferências seguintes preservam os registros anteriores.</p><div class="context-divider"></div><h3>Confirmação pela rede</h3><p>A operação só será apresentada como concluída depois da confirmação por maioria.</p></aside></div>
+
+        <div th:if="${page == 'transferencia'}" class="form-layout"><section class="panel form-panel"><div class="panel-heading"><div><span class="section-step">MUDANÇA DE PROPRIEDADE</span><h2>Transferir imóvel</h2><p>Confira os dados antes de confirmar a operação.</p></div><span class="large-icon"><svg class="icon"><use href="#i-transfer"/></svg></span></div><form id="transfer-form" class="form-content"><div class="field"><label for="transfer-property">Imóvel</label><select id="transfer-property" name="imovelId" required disabled><option value="">Consultando imóveis…</option></select></div><div id="transfer-current" class="selected-property" hidden></div><div class="field"><label for="new-owner">Novo proprietário</label><input id="new-owner" name="novoProprietario" required autocomplete="name" placeholder="Nome completo do novo proprietário"></div><div class="form-actions"><a class="button secondary" href="/imoveis">Voltar para imóveis</a><button type="submit" class="button primary" disabled><svg class="icon"><use href="#i-transfer"/></svg>Revisar transferência</button></div></form></section><aside class="context-card"><span class="context-icon"><svg class="icon"><use href="#i-clock"/></svg></span><h2>O histórico permanece.</h2><p>O endereço e a data de cadastro são preservados. A mudança de proprietário acrescenta uma nova operação ao histórico do imóvel.</p><div class="context-divider"></div><h3>Revise antes de enviar</h3><p>Você verá o imóvel e os proprietários envolvidos antes de confirmar a transferência.</p></aside></div>
+
+        <section th:if="${page == 'historico'}"><div class="panel"><div class="panel-heading"><div><h2>Consultar histórico</h2><p>Informe o identificador do imóvel para acompanhar suas operações.</p></div><span class="large-icon"><svg class="icon"><use href="#i-clock"/></svg></span></div><form id="history-form" class="inline-form"><div class="field"><label for="history-id">Identificador do imóvel</label><input id="history-id" required pattern="[A-Za-z0-9_\-]+" placeholder="Ex.: IMV-001" autocomplete="off" spellcheck="false"></div><button class="button primary" type="submit"><svg class="icon"><use href="#i-search"/></svg>Consultar histórico</button></form></div><div id="history-data" aria-live="polite"><div class="empty-state"><span class="empty-icon"><svg class="icon"><use href="#i-clock"/></svg></span><h2>A história de cada imóvel, preservada.</h2><p>Selecione um imóvel na listagem ou informe seu identificador acima.</p></div></div></section>
+
+        <section th:if="${page == 'blockchain'}"><div class="section-bar"><div><span class="badge neutral">CADEIA CONFIRMADA</span><p id="chain-summary">Consultando blocos…</p></div><a href="/integridade" class="button secondary"><svg class="icon"><use href="#i-shield"/></svg>Verificar integridade</a></div><div id="chain-data" class="chain-list" aria-live="polite" aria-busy="true"><div class="panel loading"><span class="spinner"></span>Consultando blockchain…</div></div></section>
+
+        <section th:if="${page == 'integridade'}" class="panel integrity-panel"><div class="integrity-intro"><span class="validation-icon"><svg class="icon"><use href="#i-shield"/></svg></span><span class="section-step">VERIFICAÇÃO DA CADEIA</span><h2>Os registros continuam íntegros?</h2><p>Confira os hashes, o encadeamento dos blocos e a consistência das operações imobiliárias.</p><button class="button primary" id="validate-chain" type="button"><svg class="icon"><use href="#i-shield"/></svg>Verificar agora</button></div><div id="validation-data" class="validation-result" aria-live="polite"><h3>Aguardando verificação</h3><p>O resultado será exibido após uma consulta à rede.</p></div></section>
+
+        <section th:if="${page == 'nos'}"><div class="section-bar"><div><span class="badge neutral">3 NÓS CONFIGURADOS</span><p id="nodes-updated">Atualização automática a cada 15 segundos.</p></div><span class="poll-label"><span class="pulse-dot"></span>Monitoramento periódico</span></div><div id="nodes-data" class="node-grid detailed" aria-live="polite" aria-busy="true"><div class="panel loading"><span class="spinner"></span>Consultando nós…</div></div><div class="panel network-note"><svg class="icon"><use href="#i-nodes"/></svg><div><h2>Uma rede, registros compartilhados.</h2><p>O coordenador ordena as escritas. Cada operação precisa ser confirmada por ele e por pelo menos uma réplica. Com o coordenador indisponível, as réplicas válidas ainda podem atender consultas.</p></div></div></section>
+        <footer class="page-footer"><span>Registro de Imóveis com Blockchain</span><span>Registros confirmados · Histórico preservado</span></footer>
+    </main>
+</div>
+<dialog id="transfer-dialog" aria-labelledby="transfer-dialog-title"><div class="dialog-content"><span class="large-icon"><svg class="icon"><use href="#i-transfer"/></svg></span><h2 id="transfer-dialog-title">Confirmar transferência</h2><p>Revise a mudança de propriedade antes de enviar.</p><div id="transfer-review" class="review-details"></div><div class="button-row dialog-actions"><button class="button secondary" type="button" id="cancel-transfer">Voltar</button><button class="button primary" type="button" id="confirm-transfer">Confirmar transferência</button></div></div></dialog>
+<div id="copy-feedback" class="copy-feedback" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

@@ -21,7 +21,7 @@ public class PropertyStateReconstructor {
         var integrity = validator.validate(chain);
         if (!integrity.valid()) {
             throw new PropertyDomainException(PropertyDomainException.Code.STRUCTURAL_INTEGRITY,
-                    "A blockchain possui integridade estrutural inválida: " + integrity.message());
+                    "A blockchain possui integridade estrutural inválida: " + integrity.message(), integrity.blockIndex());
         }
         var properties = new LinkedHashMap<String, Property>();
         var history = new ArrayList<PropertyHistoryEntry>();
@@ -32,7 +32,7 @@ public class PropertyStateReconstructor {
                 apply(block, properties, history);
             } catch (PropertyDomainException invalid) {
                 throw new PropertyDomainException(PropertyDomainException.Code.SEMANTIC_INCONSISTENCY,
-                        "Operação imobiliária inconsistente no bloco " + block.index() + ": " + invalid.getMessage());
+                        "Operação imobiliária inconsistente no bloco " + block.index() + ": " + invalid.getMessage(), position);
             }
         }
         return new State(new ArrayList<>(properties.values()), history);

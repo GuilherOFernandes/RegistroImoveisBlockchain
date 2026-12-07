@@ -19,13 +19,17 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case DUPLICATE_PROPERTY -> error(409, "IMOVEL_DUPLICADO", exception.getMessage());
             case SAME_OWNER -> error(409, "PROPRIETARIO_INALTERADO", exception.getMessage());
             case OPERATION_CONFLICT -> error(409, "CONFLITO_DE_OPERACAO", exception.getMessage());
-            case STRUCTURAL_INTEGRITY -> error(500, "INTEGRIDADE_INVALIDA", exception.getMessage());
-            case SEMANTIC_INCONSISTENCY -> error(500, "OPERACAO_INCONSISTENTE", exception.getMessage());
+            case STRUCTURAL_INTEGRITY -> integrity("INTEGRIDADE_INVALIDA", exception);
+            case SEMANTIC_INCONSISTENCY -> integrity("OPERACAO_INCONSISTENTE", exception);
         };
     }
 
     @ExceptionHandler(ApiException.class)
     ResponseEntity<Object> api(ApiException exception) {
+        if (exception.code().equals("INTEGRIDADE_INVALIDA") && exception.getCause() instanceof PropertyDomainException detail) {
+            var validation = br.edu.ifce.registroimoveis.blockchain.core.ValidationResult.failure(detail.blockIndex(), detail.getMessage());
+            return ResponseEntity.status(exception.status()).body(new ApiError(exception.code(), exception.getMessage(), exception.proposalId(), validation));
+        }
         return ResponseEntity.status(exception.status()).body(new ApiError(exception.code(), exception.getMessage(), exception.proposalId()));
     }
 
@@ -45,5 +49,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private ResponseEntity<Object> error(int status, String code, String message) {
         return ResponseEntity.status(status).body(new ApiError(code, message));
+    }
+    private ResponseEntity<Object> integrity(String code, PropertyDomainException exception) {
+        var validation = br.edu.ifce.registroimoveis.blockchain.core.ValidationResult.failure(exception.blockIndex(), exception.getMessage());
+        return ResponseEntity.status(500).body(new ApiError(code, exception.getMessage(), null, validation));
     }
 }

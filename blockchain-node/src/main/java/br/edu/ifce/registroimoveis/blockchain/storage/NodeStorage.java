@@ -37,6 +37,7 @@ public class NodeStorage implements AutoCloseable {
     private volatile NodeSnapshot snapshot;
     private volatile String problem;
     private volatile boolean recoverable;
+    private volatile br.edu.ifce.registroimoveis.blockchain.property.PropertyDomainException validationFailure;
 
     public NodeStorage(NodeProperties node, ObjectMapper mapper, PropertyStateReconstructor validator, GenesisBlockFactory genesis) {
         this.node = node; this.validator = validator;
@@ -73,6 +74,7 @@ public class NodeStorage implements AutoCloseable {
                 recoverable = false;
             }
         } catch (Exception failure) {
+            if (failure instanceof br.edu.ifce.registroimoveis.blockchain.property.PropertyDomainException detail) { validationFailure = detail; }
             problem = "Armazenamento inválido: " + failure.getClass().getSimpleName();
             LOG.error("Nó {} bloqueado: {}. O arquivo original foi preservado.", node.id(), problem);
         }
@@ -85,7 +87,7 @@ public class NodeStorage implements AutoCloseable {
     public String epoch() { return marker == null ? null : marker.storageEpoch(); }
     public Path file() { return file; }
     public void requireValid() {
-        if (!valid()) { throw new ApiException(500, "INTEGRIDADE_INVALIDA", "O armazenamento local está bloqueado; consulte o estado do nó."); }
+        if (!valid()) { throw new ApiException(500, "INTEGRIDADE_INVALIDA", "O armazenamento local está bloqueado; consulte o estado do nó.", null, validationFailure); }
     }
 
     public void validateMetadata(NodeSnapshot state) {
@@ -157,9 +159,10 @@ public class NodeStorage implements AutoCloseable {
                 LOG.warn("Evidência de corrupção preservada em {}.", evidence.getFileName());
             }
             atomicWrite(file, mapper.writeValueAsBytes(next));
-            snapshot = next; problem = null; recoverable = false;
+            snapshot = next; problem = null; recoverable = false; validationFailure = null;
         } catch (Exception failure) {
             problem = "Falha de persistência: " + failure.getClass().getSimpleName(); recoverable = false;
+            validationFailure = null;
             LOG.error("Nó {} bloqueado após falha de persistência ({}).", node.id(), failure.getClass().getName());
             throw new ApiException(503, "ARMAZENAMENTO_INDISPONIVEL", "Não foi possível concluir a gravação durável. O nó exige verificação.", null, failure);
         }

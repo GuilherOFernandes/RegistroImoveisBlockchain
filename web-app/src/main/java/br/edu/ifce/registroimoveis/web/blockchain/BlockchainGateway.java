@@ -64,7 +64,7 @@ public class BlockchainGateway {
             require(body.isObject() && body.path("valid").isBoolean());
             texts(body, "message");
             if (!body.path("valid").booleanValue()) {
-                throw new RemoteNodeException(500, "INTEGRIDADE_INVALIDA", "O nó informou que a blockchain é inválida.");
+                throw new RemoteNodeException(500, "INTEGRIDADE_INVALIDA", "O nó informou que a blockchain é inválida.", null, body);
             }
         }, "api", "blockchain", "validate");
     }
@@ -80,15 +80,25 @@ public class BlockchainGateway {
     public List<NodeStatus> nodes() {
         var results = new ArrayList<NodeStatus>();
         for (var target : settings.targets()) {
+            String state = "NAO_INFORMADO";
+            try {
+                var status = http.get(uri(target.url(), "internal", "status"));
+                if (target.nodeId().equals(status.path("nodeId").asText()) && target.role().equals(status.path("role").asText())) {
+                    var reported = status.path("state").asText();
+                    if (java.util.Set.of("VALIDA", "RECUPERANDO", "DESATUALIZADO", "DIVERGENTE", "COORDENADOR_INDISPONIVEL",
+                            "INTEGRIDADE_COMPROMETIDA", "RECUPERACAO_BLOQUEADA").contains(reported)) { state = reported; }
+                }
+            } catch (RemoteNodeException unavailable) { /* Estado opcional; não converte indisponibilidade em sucesso. */ }
             try {
                 var health = http.get(uri(target.url(), "actuator", "health"));
                 require("UP".equals(health.path("status").asText()));
                 var info = http.get(uri(target.url(), "api", "node-info"));
                 texts(info, "nodeId", "role");
                 require(target.role().equals(info.path("role").asText()));
-                results.add(new NodeStatus(info.path("nodeId").asText(), target.role(), true));
+                require(target.nodeId().equals(info.path("nodeId").asText()));
+                results.add(new NodeStatus(info.path("nodeId").asText(), target.role(), true, state));
             } catch (RemoteNodeException exception) {
-                results.add(new NodeStatus(target.nodeId(), target.role(), false));
+                results.add(new NodeStatus(target.nodeId(), target.role(), false, state));
             }
         }
         return List.copyOf(results);
@@ -135,7 +145,7 @@ public class BlockchainGateway {
     }
     public record TransferInput(String novoProprietario) {
     }
-    public record NodeStatus(String nodeId, String role, boolean disponivel) {
+    public record NodeStatus(String nodeId, String role, boolean disponivel, String estado) {
     }
     public record QueryResult(JsonNode body, String nodeId) {
     }

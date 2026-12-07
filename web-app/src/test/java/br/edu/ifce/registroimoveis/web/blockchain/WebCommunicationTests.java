@@ -18,6 +18,27 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class WebCommunicationTests {
+    @Test void validationFailurePreservesStructuredBlockDetailsWithoutFallingBack() throws Exception {
+        coordinator.reply("GET", "/api/blockchain/validate", 500, "{\"codigo\":\"INTEGRIDADE_INVALIDA\",\"mensagem\":\"interno\",\"validacao\":{\"valid\":false,\"blockIndex\":2,\"message\":\"Hash inválido no bloco.\"}}");
+        mvc.perform(get("/api/blockchain/validate")).andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.validacao.blockIndex").value(2)).andExpect(jsonPath("$.validacao.message").value("Hash inválido no bloco."));
+        assertThat(replica1.count("GET", "/api/blockchain/validate")).isZero();
+    }
+
+    @Test void optionalNodeStateDoesNotTurnAHealthFailureIntoAvailability() throws Exception {
+        coordinator.reply("GET", "/internal/status", 200, "{\"nodeId\":\"BLOCKCHAIN-01\",\"role\":\"COORDENADOR\",\"state\":\"INTEGRIDADE_COMPROMETIDA\"}");
+        coordinator.reply("GET", "/actuator/health", 503, "{}");
+        mvc.perform(get("/api/nodes")).andExpect(status().isOk()).andExpect(jsonPath("$[0].disponivel").value(false))
+                .andExpect(jsonPath("$[0].estado").value("INTEGRIDADE_COMPROMETIDA"));
+    }
+
+    @Test void unknownOrMissingInternalStateIsNotPresentedAsHealthy() throws Exception {
+        coordinator.reply("GET", "/internal/status", 200, "{\"nodeId\":\"BLOCKCHAIN-01\",\"role\":\"COORDENADOR\",\"state\":\"<script>arbitrário</script>\"}");
+        coordinator.reply("GET", "/actuator/health", 200, "{\"status\":\"UP\"}");
+        coordinator.reply("GET", "/api/node-info", 200, "{\"nodeId\":\"BLOCKCHAIN-01\",\"role\":\"COORDENADOR\"}");
+        mvc.perform(get("/api/nodes")).andExpect(status().isOk()).andExpect(jsonPath("$[0].disponivel").value(true))
+                .andExpect(jsonPath("$[0].estado").value("NAO_INFORMADO"));
+    }
     final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
     TestHttpNode coordinator;
     TestHttpNode replica1;

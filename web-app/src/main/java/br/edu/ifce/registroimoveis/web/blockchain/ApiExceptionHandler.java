@@ -12,7 +12,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(RemoteNodeException.class)
     ResponseEntity<Object> remote(RemoteNodeException exception) {
-        return ResponseEntity.status(exception.status()).body(new ApiError(exception.code(), exception.getMessage(), exception.proposalId()));
+        return ResponseEntity.status(exception.status()).body(new ApiError(exception.code(), exception.getMessage(), exception.proposalId(), exception.validation()));
     }
 
     @ExceptionHandler(Exception.class)

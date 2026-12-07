@@ -39,7 +39,7 @@ public class NodeHttpClient {
     public JsonNode get(URI uri) {
         try {
             var body = http.get().uri(uri).accept(MediaType.APPLICATION_JSON).retrieve()
-                    .onStatus(status -> status.value() != 200, (request, response) -> { throw remoteError(response); })
+                    .onStatus(status -> status.value() != 200, (request, response) -> { throw remoteError(response, uri.getPath().endsWith("/api/blockchain/validate")); })
                     .body(JsonNode.class);
             if (body == null) { throw invalidResponse(); }
             return body;
@@ -72,15 +72,27 @@ public class NodeHttpClient {
     }
 
     private RemoteNodeException remoteError(ClientHttpResponse response) throws IOException {
+        return remoteError(response, false);
+    }
+    private RemoteNodeException remoteError(ClientHttpResponse response, boolean validationRequest) throws IOException {
         int status = response.getStatusCode().value();
         String code = "";
         String proposalId = null;
+        JsonNode validation = null;
         try {
             var body = mapper.readTree(response.getBody());
             if (body != null) {
                 code = body.path("codigo").asText("");
                 var reported = body.path("propostaId").asText("");
                 if (reported.matches("[0-9a-f]{64}")) { proposalId = reported; }
+                var detail = body.path("validacao");
+                if (validationRequest && java.util.Set.of("INTEGRIDADE_INVALIDA", "OPERACAO_INCONSISTENTE").contains(code)
+                        && detail.path("valid").isBoolean() && !detail.path("valid").booleanValue()
+                        && detail.path("message").isTextual() && detail.path("message").asText().length() <= 500
+                        && (detail.path("blockIndex").isNull() || detail.path("blockIndex").isIntegralNumber() && detail.path("blockIndex").longValue() >= 0)) {
+                    validation = mapper.createObjectNode().put("valid", false).put("message", detail.path("message").asText())
+                            .set("blockIndex", detail.path("blockIndex"));
+                }
             }
         } catch (IOException ignored) {
             // A classificação HTTP não depende de mensagens arbitrárias do servidor remoto.
@@ -94,7 +106,7 @@ public class NodeHttpClient {
                             ? code : "CONFLITO_DE_OPERACAO", "A operação é incompatível com o estado ou a função do nó.");
             case 500 -> new RemoteNodeException(500,
                     java.util.Set.of("INTEGRIDADE_INVALIDA", "OPERACAO_INCONSISTENTE").contains(code) ? code : "ERRO_NO_NO",
-                    "O nó informou uma inconsistência ou falha interna. Não é possível fornecer uma resposta confiável.");
+                    "O nó informou uma inconsistência ou falha interna. Não é possível fornecer uma resposta confiável.", proposalId, validation);
             case 503 -> switch (code) {
                 case "SEM_MAIORIA" -> new RemoteNodeException(503, code, "Não houve confirmação por maioria. A proposta foi cancelada.");
                 case "RESULTADO_INCERTO" -> new RemoteNodeException(503, code, "Existe uma decisão cujo resultado exige verificação. Não repita automaticamente a operação.", proposalId);

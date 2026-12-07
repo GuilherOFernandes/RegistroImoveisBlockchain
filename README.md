@@ -2,7 +2,7 @@
 
 ## Sobre o projeto
 
-Projeto acadêmico de Sistemas Distribuídos do curso de Ciência da Computação do IFCE para cadastro e transferência de imóveis em uma blockchain privada simplificada. As APIs permitem consultar imóveis, histórico, cadeia e monitoramento. A página inicial identifica a instância web; não há interface gráfica imobiliária definitiva.
+Projeto acadêmico de Sistemas Distribuídos do curso de Ciência da Computação do IFCE para cadastro e transferência de imóveis em uma blockchain privada simplificada. As APIs permitem consultar imóveis, histórico, cadeia e monitoramento. A interface web responsiva permite gerenciar imóveis, consultar a blockchain, verificar a integridade e acompanhar a rede. Cada página identifica a instância web que a renderizou.
 
 ## Tecnologias utilizadas
 
@@ -56,6 +56,21 @@ docker compose up -d --wait --wait-timeout 180
 
 Acesse [http://localhost:8080](http://localhost:8080). A primeira ativação do coordenador aguarda a verificação das duas réplicas. Após a ativação, uma réplica disponível é suficiente para novas escritas.
 
+A interface apresenta as seguintes páginas:
+
+| Endereço | Funcionalidade |
+|---|---|
+| `/` | Visão geral: imóveis, blocos, nós disponíveis e integridade |
+| `/imoveis` | Listagem e busca por identificador, endereço ou proprietário |
+| `/imoveis/novo` | Cadastro com confirmação real por maioria |
+| `/transferencia` | Seleção do imóvel, revisão e confirmação da transferência |
+| `/historico` | Histórico cronológico por identificador |
+| `/blockchain` | Blocos confirmados, dados e cópia dos hashes completos |
+| `/integridade` | Validação real, mensagem e bloco afetado quando informado |
+| `/nos` | Disponibilidade e estado dos nós, atualizados a cada 15 segundos |
+
+A identificação WEB-01 ou WEB-02 refere-se à instância que renderizou a página; consultas em segundo plano não a substituem. Falhas de comunicação são exibidas sem presumir contagens ou listas vazias. Resultados de escrita incertos bloqueiam o reenvio naquela tela e orientam a consulta aos registros. A navegação permanece acessível sem nós disponíveis. O monitoramento informa estados de recuperação e integridade quando disponibilizados pelo backend.
+
 | Método | Endpoint externo | Finalidade |
 |---|---|---|
 | GET | `/api/properties` | Imóveis confirmados |
@@ -99,6 +114,8 @@ docker compose down
 ```
 
 ## Testes
+
+Os testes web verificam as oito páginas, formulários e os contratos de monitoramento e validação. Como verificação adicional dos padrões HTML, é possível executar `node --test web-app/src/test/javascript/identifier-pattern.test.cjs` com Node.js 22 ou superior; Node.js não é necessário para executar a aplicação.
 
 Os builds executam os testes das duas aplicações. Para repetir sem cache:
 

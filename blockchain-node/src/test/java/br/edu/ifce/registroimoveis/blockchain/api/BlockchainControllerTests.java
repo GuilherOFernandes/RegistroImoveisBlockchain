@@ -27,6 +27,12 @@ import br.edu.ifce.registroimoveis.blockchain.replication.*;
 import br.edu.ifce.registroimoveis.blockchain.communication.NodePeerClient;
 
 class BlockchainControllerTests {
+    @Test void validationErrorReportsTheAffectedBlockWithoutChangingTheErrorStatus() throws Exception {
+        blockchain.addBlock(blockchain.createCandidate(mapper.readTree("{\"operacao\":\"DESCONHECIDA\"}")));
+        mvc.perform(get("/api/blockchain/validate")).andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.codigo").value("OPERACAO_INCONSISTENTE"))
+                .andExpect(jsonPath("$.validacao.blockIndex").value(1)).andExpect(jsonPath("$.validacao.valid").value(false));
+    }
     @ParameterizedTest
     @ValueSource(strings = {"A/B", "A\\B", "A B", "A%B", "A?B", "A#B", "ÁBC"})
     void incompatibleRegistrationIdentifierReturnsStandardBadRequest(String id) throws Exception {
