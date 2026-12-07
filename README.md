@@ -2,56 +2,47 @@
 
 ## Sobre o projeto
 
-Projeto acadêmico de Sistemas Distribuídos do curso de Ciência da Computação do IFCE para registro e transferência de imóveis em uma blockchain privada simplificada. A aplicação oferece APIs REST para cadastro, transferência, listagem, histórico e monitoramento. A página inicial identifica a instância web; não há interface gráfica imobiliária.
+Projeto acadêmico de Sistemas Distribuídos do curso de Ciência da Computação do IFCE para cadastro e transferência de imóveis em uma blockchain privada simplificada. As APIs permitem consultar imóveis, histórico, cadeia e monitoramento. A página inicial identifica a instância web; não há interface gráfica imobiliária definitiva.
 
 ## Tecnologias utilizadas
 
-- Java 21 LTS, Spring Boot, Spring Web, Actuator e Thymeleaf.
-- HTML, CSS e JavaScript.
+- Java 21, Spring Boot, Spring Web, Actuator e Thymeleaf.
 - Maven, Maven Wrapper e JUnit.
+- HTML, CSS e JavaScript.
 - Docker, Docker Compose e HAProxy.
 
 ## Arquitetura
 
 | Serviço | Responsabilidade |
 |---|---|
-| `haproxy` | Entrada HTTP na porta 8080, Round Robin e saúde das instâncias web |
-| `web1` / `web2` | API intermediária e página inicial, identificadas como WEB-01 e WEB-02 |
-| `blockchain1` | Coordenador fixo que valida e ordena as escritas |
-| `blockchain2` / `blockchain3` | Réplicas que validam, armazenam e confirmam os mesmos blocos |
+| `haproxy` | Entrada na porta 8080, Round Robin e health checks web |
+| `web1` / `web2` | Página inicial e API intermediária, identificadas como WEB-01 e WEB-02 |
+| `blockchain1` | Coordenador fixo: valida, ordena e decide as escritas |
+| `blockchain2` / `blockchain3` | Réplicas: validam, persistem e recuperam os mesmos blocos |
 
-São seis serviços em uma rede interna compartilhada. Somente o HAProxy publica uma porta no computador; cada nó possui um volume reservado para armazenamento futuro. As instâncias web não persistem imóveis e sua saúde independe dos nós blockchain.
+São seis serviços. Somente o HAProxy publica uma porta; os nós utilizam três volumes independentes. A saúde web independe dos nós blockchain. Escritas seguem exclusivamente ao coordenador, sem redirecionamento ou repetição automática de POST. Leituras tentam coordenador e réplicas; `X-Blockchain-Node` identifica a origem. Erros de integridade não são mascarados por outra resposta de sucesso.
 
-A blockchain é a única fonte dos imóveis e históricos. Cada bloco imutável contém `index`, `timestamp` UTC, `data`, `previousHash` e `hash`. O gênese é fixo. O SHA-256 utiliza JSON UTF-8 determinístico: campos explícitos, propriedades ordenadas recursivamente, números normalizados e ordem dos arrays preservada. A reconstrução aplica cadastro e transferências sequencialmente, rejeitando inconsistências estruturais e semânticas. Identificadores e nomes usam Unicode NFC e espaços normalizados; identificadores são convertidos para maiúsculas e nomes são comparados sem distinguir maiúsculas e minúsculas, mantendo acentos significativos.
+A blockchain é a única fonte dos imóveis e históricos. Blocos imutáveis contêm `index`, `timestamp` UTC, `data`, `previousHash` e `hash`. O gênese é determinístico e o SHA-256 usa JSON UTF-8 com propriedades ordenadas e números normalizados. A reconstrução rejeita inconsistências estruturais e imobiliárias. Nomes e endereços usam Unicode NFC e espaços normalizados; acentos são preservados.
 
-Uma escrita só retorna sucesso depois de o coordenador e pelo menos uma réplica armazenarem o bloco em suas cadeias confirmadas. O mesmo candidato é enviado às duas réplicas, sem recriar índice, timestamp ou hash. Um health check não é voto de armazenamento. Escritas no coordenador são sequenciais; chamadas HTTP não mantêm bloqueada a cadeia consultável.
+Uma escrita retorna sucesso somente depois da gravação durável no coordenador e em pelo menos uma réplica. Health checks não são votos. `PREPARED` é um candidato durável e invisível às consultas; `COMMIT_DECIDED` registra uma decisão irrevogável; `CONFIRMED` indica inclusão na cadeia; `CANCELLED` impede confirmação posterior. Pendências bloqueiam novas escritas conflitantes e são resolvidas periodicamente ou pela rota interna de resolução. Falhas de gravação bloqueiam o nó, sem anunciar sucesso.
 
-| Estado | Significado e transição |
-|---|---|
-| `PREPARED` | Candidato armazenado provisoriamente, invisível às consultas |
-| `COMMIT_DECIDED` | Coordenador recebeu preparo explícito de uma réplica e registrou decisão irrevogável |
-| `CONFIRMED` | Réplica verificou a decisão e aplicou o bloco; coordenador aplica após verificar ao menos uma confirmação remota |
-| `CANCELLED` | Sem decisão de confirmação, a proposta foi cancelada e não pode ser confirmada posteriormente |
+Cada volume contém `state.json`, com versão, identidade, época durável, cadeia confirmada, propostas, votos, destinos incertos e necessidade de resolução. Cadeia e protocolo são gravados juntos em um arquivo temporário UTF-8 no mesmo diretório, sincronizado e substituído atomicamente; o diretório também é sincronizado. Não há fallback para sobrescrita não atômica. O marcador `initialized.json` distingue primeiro uso de perda posterior do snapshot; `node.lock` impede uso simultâneo do volume.
 
-Cada proposta é identificada pelo hash e pela época do processo coordenador. Antes de reservar uma nova proposta, a réplica verifica sua existência, identidade, época, índice, hash e estado no coordenador configurado. Mensagens válidas já conhecidas são idempotentes. As réplicas também verificam a decisão antes de confirmar ou cancelar. Uma resposta perdida é investigada pela consulta de estado; não é tratada automaticamente como ausência de armazenamento.
+A época durável identifica a encarnação do armazenamento e permanece nos reinícios. `processEpoch` muda em cada processo. Votos antigos só continuam válidos enquanto os dados duráveis correspondentes existirem. Uma réplica com volume novo precisa armazenar novamente o candidato e obter um voto atualizado para uma decisão pendente.
 
-`SEM_MAIORIA` indica cancelamento sem confirmação. `RESULTADO_INCERTO` indica decisão existente cuja aplicação não pôde ser verificada. `CANCELAMENTO_PENDENTE` indica limpeza remota incerta. Propostas não resolvidas bloqueiam novas escritas com `OPERACAO_PENDENTE`; a resposta inclui `propostaId` para consulta e resolução internas. Uma decisão de confirmação nunca é cancelada por falha de comunicação.
+As réplicas consultam o coordenador na inicialização e periodicamente. Somente extensões confirmadas, integralmente validadas e compatíveis com decisões locais são instaladas. Cadeias menores ou conflitantes são rejeitadas. A rede é consultada fora dos monitores locais; alterações concorrentes invalidam a revisão obtida antes da instalação.
 
-Uma falha inesperada anterior à decisão registra cancelamento e preserva os destinos possivelmente contatados para resolução. Cada destino recebe no máximo uma tentativa de cancelamento por rodada. A resolução interna também pode cancelar um preparo interrompido sem decisão; uma decisão de confirmação permanece irrevogável.
+Um arquivo existente vazio, ilegível, incompatível ou corrompido nunca é substituído silenciosamente pelo gênese. Réplicas com metadados legíveis e hashes originais compatíveis podem recuperar os dados a partir do coordenador; antes disso, preservam `state.corrupt.*.json`. Sem evidência suficiente, o nó permanece bloqueado e exige restauração de backup verificado. O coordenador não recupera automaticamente seu armazenamento inválido das réplicas. Uma nova encarnação do coordenador só é ativada após verificar duas réplicas novas e compatíveis, evitando substituir históricos anteriores por uma cadeia vazia.
 
-Leituras web tentam coordenador, primeira réplica e segunda réplica. `X-Blockchain-Node` identifica a origem. Erros de integridade não são mascarados por outra resposta de sucesso. Um 404 do coordenador determina inexistência; um 404 de réplica leva à próxima tentativa e, sem conclusão segura, retorna 503. POSTs seguem exclusivamente ao coordenador, sem repetição automática ou redirecionamento.
-
-As URLs usam `COORDINATOR_URL` e `REPLICA_URLS`, com nomes Docker. `COORDINATOR_ID` identifica o coordenador esperado (padrão `BLOCKCHAIN-01`). Conexão e leitura usam `HTTP_CONNECT_TIMEOUT=1s` e `HTTP_READ_TIMEOUT=2s`. O web-app usa `HTTP_WRITE_TIMEOUT=60s` para aguardar as etapas de replicação; o HAProxy permite 90 segundos. Os padrões atendem ao Compose fornecido; alterações nos limites internos exigem revisar o orçamento de escrita.
-
-**Limitações:** cadeias, propostas e decisões existem somente em memória. Reiniciar um processo apaga seu estado; reinícios parciais podem perder decisões e deixar cadeias divergentes. A confirmação garante armazenamento em memória no momento da resposta, não durabilidade após reinícios. Não há recuperação automática, envio da cadeia completa, eleição, persistência ou tolerância a nós maliciosos. Uma réplica atrasada rejeita candidatos incompatíveis. O protocolo pressupõe a rede Docker interna confiável e não usa autenticação criptográfica. Uma cadeia inteiramente recalculada pode passar na validação estrutural.
+As aplicações limitam o cache DNS positivo da JVM e as conexões HTTP ociosas a um segundo e desabilitam cache DNS negativo. A comunicação pode apresentar erros transitórios durante recriações; consultas e recuperação são repetidas em intervalos, enquanto escritas de resultado desconhecido não são repetidas automaticamente.
 
 ## Pré-requisitos
 
 - Docker em execução com contêineres Linux e Docker Compose com suporte a `--wait`.
-- Porta 8080 disponível e internet no primeiro build.
+- Porta 8080 livre; internet no primeiro build.
 - PowerShell para os roteiros de validação.
 
-Java e Maven locais não são necessários.
+Java e Maven locais não são necessários. A gravação durável exige suporte a substituição atômica e sincronização de diretório, validado nos volumes Linux do Docker; plataformas sem esses recursos falham explicitamente.
 
 ## Como executar
 
@@ -63,58 +54,49 @@ docker compose build
 docker compose up -d --wait --wait-timeout 180
 ```
 
-Acesse [http://localhost:8080](http://localhost:8080).
+Acesse [http://localhost:8080](http://localhost:8080). A primeira ativação do coordenador aguarda a verificação das duas réplicas. Após a ativação, uma réplica disponível é suficiente para novas escritas.
 
 | Método | Endpoint externo | Finalidade |
 |---|---|---|
-| GET | `/api/properties` | Listar imóveis confirmados |
-| GET | `/api/properties/{id}/history` | Histórico de propriedade |
-| GET | `/api/blockchain` | Cadeia confirmada local |
-| GET | `/api/blockchain/validate` | Integridade e consistência imobiliária |
+| GET | `/api/properties` | Imóveis confirmados |
+| GET | `/api/properties/{id}/history` | Histórico completo do imóvel |
+| GET | `/api/blockchain` | Cadeia confirmada do nó consultado |
+| GET | `/api/blockchain/validate` | Integridade estrutural e imobiliária |
 | GET | `/api/nodes` | Saúde e identificação dos três nós |
-| POST | `/api/properties` | Cadastro: 201 após confirmação por maioria |
-| POST | `/api/properties/{id}/transfer` | Transferência: 200 após confirmação por maioria |
+| POST | `/api/properties` | Cadastro confirmado: HTTP 201 |
+| POST | `/api/properties/{id}/transfer` | Transferência confirmada: HTTP 200 |
 
-As respostas de escrita incluem `propostaId`, `bloco` com índice e hash, `imovel` e `mensagem`. Erros usam `codigo`, `mensagem` e, quando conhecido, `propostaId`. São utilizados 400 para dados inválidos, 404 para imóvel inexistente, 409 para conflitos, 503 para falta de maioria ou resultado incerto e 500 para inconsistência interna. Réplicas rejeitam escritas imobiliárias diretas com 409.
+Identificadores aceitam `[A-Za-z0-9_-]+`, com espaços externos removidos e conversão para maiúsculas. Nomes e endereços aceitam acentos em UTF-8. Cadastro recebe `imovelId`, `endereco` e `proprietario`; transferência recebe `novoProprietario`. Respostas de escrita incluem `propostaId`, `bloco`, `imovel` e `mensagem`. Erros usam `codigo`, `mensagem` e, quando conhecido, `propostaId`: 400 para dados inválidos, 404 para inexistência, 409 para conflito, 503 para indisponibilidade ou resultado incerto e 500 para integridade comprometida. Não repita automaticamente uma escrita após resultado incerto.
 
-Identificadores aceitam somente letras ASCII, números, hífen e underscore (`[A-Za-z0-9_-]+`). Espaços externos são removidos e letras são convertidas para maiúsculas. Cadastro, histórico e transferência usam a mesma regra. Nomes e endereços continuam aceitando acentos em UTF-8. Cadeias com identificadores incompatíveis são rejeitadas na reconstrução sem alteração automática dos registros.
+| Configuração | Padrão e finalidade |
+|---|---|
+| `STORAGE_DIRECTORY` | `/app/data` no Compose; `./data` fora dele |
+| `COORDINATOR_URL` / `COORDINATOR_ID` | `http://blockchain1:8080` / `BLOCKCHAIN-01` |
+| `REPLICA_URLS` | `http://blockchain2:8080,http://blockchain3:8080` |
+| `RECOVERY_INTERVAL_MS` / `RECOVERY_INITIAL_DELAY_MS` | 5000 / 1000; intervalos positivos de recuperação |
+| `HTTP_CONNECT_TIMEOUT` / `HTTP_READ_TIMEOUT` | 1s / 2s para comunicação interna |
+| `HTTP_WRITE_TIMEOUT` | 60s no web-app; HAProxy permite 90s |
 
-Exemplos no PowerShell:
+Os volumes lógicos são `blockchain1-data`, `blockchain2-data` e `blockchain3-data`, com nomes físicos vinculados ao projeto Compose. Não compartilhe arquivos entre nós. `docker compose down` preserva esses volumes; removê-los elimina cadeia, decisões e identidade durável. Faça backup com os nós parados. Atualizações de instalações antigas sem persistência exigem cuidado prévio com os dados em memória; não há migração automática desse estado.
 
-```powershell
-Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/properties -ContentType 'application/json; charset=utf-8' -Body '{"imovelId":"IMV001","endereco":"Rua A, 100","proprietario":"Maria Silva"}'
-Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/properties/IMV001/transfer -ContentType 'application/json; charset=utf-8' -Body '{"novoProprietario":"Joao Santos"}'
-Invoke-RestMethod http://localhost:8080/api/properties/IMV001/history
-Invoke-RestMethod http://localhost:8080/api/nodes
-```
+As rotas internas não são expostas pelo web-app ou HAProxy:
 
-Os nós mantêm `/api/node-info` e `/actuator/health`. A página inicial e `/api/server-info` continuam disponíveis no web-app.
+| Rota | Finalidade |
+|---|---|
+| `POST /internal/proposals` | Preparo durável verificado no coordenador |
+| `GET /internal/proposals/{id}` | Estado e decisão |
+| `POST /internal/proposals/{id}/confirm` ou `/cancel` | Aplicação idempotente da decisão verificada |
+| `POST /internal/proposals/{id}/resolve` | Resolução pelo coordenador |
+| `GET /internal/recovery` | Snapshot confirmado e metadados necessários à recuperação |
+| `GET /internal/status` | Estado local, identidade durável, processo e ativação |
 
-| Método | Endpoint interno dos nós | Finalidade |
-|---|---|---|
-| POST | `/internal/proposals` | Preparar candidato em uma réplica |
-| GET | `/internal/proposals/{id}` | Consultar proposta e decisão |
-| POST | `/internal/proposals/{id}/confirm` | Aplicar decisão verificada |
-| POST | `/internal/proposals/{id}/cancel` | Registrar cancelamento verificado, inclusive antes de preparo atrasado |
-| POST | `/internal/proposals/{id}/resolve` | Coordenador reenvia a decisão idempotente de uma proposta conhecida |
-
-Essas rotas não são expostas pelo web-app nem pelo HAProxy. Para consultar e resolver uma proposta conhecida dentro da rede:
-
-```powershell
-$proposalId = 'HASH_DA_PROPOSTA'
-docker compose exec -T web1 wget -qO- "http://blockchain1:8080/internal/proposals/$proposalId"
-docker compose exec -T web1 wget -qO- --post-data= "http://blockchain1:8080/internal/proposals/$proposalId/resolve"
-```
-
-A resolução não transfere a cadeia completa nem recupera dados perdidos por reinicialização. Não repita automaticamente um POST imobiliário após resultado incerto.
+`/internal/status` distingue cadeia válida, recuperação, divergência, coordenador indisponível e integridade comprometida. Health checks indicam se a cadeia local é utilizável; não substituem validação de propostas.
 
 ```sh
 docker compose ps
 docker compose logs --tail 100
 docker compose down
 ```
-
-`down` preserva os volumes, mas encerra os processos e perde os dados atuais, que ainda não são gravados nesses volumes.
 
 ## Testes
 
@@ -124,14 +106,17 @@ Os builds executam os testes das duas aplicações. Para repetir sem cache:
 docker compose --progress plain build --no-cache web1 blockchain1
 ```
 
-Os testes cobrem integridade, regras imobiliárias, HTTP, maioria, falhas parciais, idempotência, concorrência e visibilidade dos candidatos pendentes.
-
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Infrastructure.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-HttpCommunication.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-MajorityConfirmation.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-PersistenceAndRecovery.ps1
 ```
 
-O primeiro roteiro verifica Round Robin e continuidade com uma instância web desligada. O segundo consulta o estado atual sem pressupor uma cadeia vazia ou alterar seus dados. O terceiro valida cadastros e transferências com acentos, identificadores, igualdade das cadeias, maioria com uma réplica, bloqueios sem maioria ou coordenador, réplicas desatualizadas e indisponibilidade total. Também pausa as réplicas para verificar timeout real, cancelamento pendente e resolução após a retomada, além de executar os dois roteiros anteriores.
+O primeiro roteiro valida Round Robin e continuidade web; o segundo apenas consulta os dados. O roteiro de maioria acrescenta registros com IDs únicos e verifica falhas, timeout, cancelamento e recuperação sem apagar o histórico nem reiniciar os clientes web para corrigir DNS.
 
-**O roteiro de maioria reinicializa explicitamente os três nós entre cenários, descartando seus dados em memória.** Também reinicia os clientes web para limpar conexões e caches DNS e aguarda a prontidão HTTP antes das escritas. Ao terminar, deixa os seis serviços saudáveis e as três cadeias sincronizadas com um cadastro e uma transferência de exemplo. Não utiliza remoção de volumes ou comandos globais de limpeza. `-ExecutionPolicy Bypass` vale somente para o processo iniciado.
+O roteiro de persistência cria automaticamente um projeto isolado `registro-test-*` na porta 18080, com imagens, redes e três volumes próprios. Valida T07 (recuperação e reintegração), T08 (adulteração) e T09 (reinício e recriação), mudança real de IP, pendências duráveis e os três roteiros anteriores. Aceita `-Port`, `-ProjectName`, `-SkipBuild` e `-KeepEnvironment`. Não exclui volumes; ao terminar, preserva os dados e evidências nos volumes de teste e em `blockchain-node/target/<projeto>`.
+
+Para demonstrar adulteração, utilize esse roteiro isolado: ele para uma réplica, copia seu snapshot, altera um campo sem recalcular o hash e observa o bloqueio antes da recuperação automática. Não adultere arquivos dos volumes de uma instalação em uso.
+
+**Limitações:** coordenador fixo, sem eleição; não há tolerância a nós maliciosos, restauração automática de arquivos sem evidência verificável ou proteção contra perda simultânea de todos os volumes. Um histórico e seus metadados inteiramente reconstruídos por um invasor podem exigir verificação externa. As garantias de durabilidade dependem do filesystem e do armazenamento físico respeitarem as sincronizações solicitadas.

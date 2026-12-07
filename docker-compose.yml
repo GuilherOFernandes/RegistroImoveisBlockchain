@@ -11,6 +11,8 @@ x-node-environment: &node-environment
   COORDINATOR_URL: http://blockchain1:8080
   REPLICA_URLS: http://blockchain2:8080,http://blockchain3:8080
   STORAGE_DIRECTORY: /app/data
+  RECOVERY_INTERVAL_MS: ${RECOVERY_INTERVAL_MS:-5000}
+  RECOVERY_INITIAL_DELAY_MS: ${RECOVERY_INITIAL_DELAY_MS:-1000}
 
 services:
   haproxy:

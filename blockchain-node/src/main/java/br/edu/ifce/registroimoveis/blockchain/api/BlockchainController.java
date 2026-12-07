@@ -32,13 +32,14 @@ public class BlockchainController {
     }
 
     @GetMapping("/properties")
-    public List<Property> properties() { return properties.list(); }
+    public List<Property> properties() { majority.requireReadable(); return properties.list(); }
 
     @GetMapping("/properties/{id}/history")
-    public List<PropertyHistoryEntry> history(@PathVariable String id) { return properties.history(id); }
+    public List<PropertyHistoryEntry> history(@PathVariable String id) { majority.requireReadable(); return properties.history(id); }
 
     @GetMapping("/blockchain")
     public List<Block> chain() {
+        majority.requireReadable();
         var snapshot = blockchain.chain();
         reconstructor.reconstruct(snapshot);
         return snapshot;
@@ -46,6 +47,7 @@ public class BlockchainController {
 
     @GetMapping("/blockchain/validate")
     public ValidationResult validate() {
+        majority.requireReadable();
         var snapshot = blockchain.chain();
         reconstructor.reconstruct(snapshot);
         return validator.validate(snapshot);

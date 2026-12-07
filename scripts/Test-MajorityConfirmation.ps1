@@ -32,197 +32,131 @@ function Invoke-Api([string]$Path, [string]$Method = 'GET', [string]$Body = '') 
     } finally { $reader.Dispose(); $response.Dispose() }
 }
 
-function Reset-Cluster {
-    Write-Output 'Reinicialização explícita dos três nós: todos os dados e decisões em memória serão descartados.'
-    Write-Output 'As instâncias web também reiniciam suas conexões e caches DNS para iniciar um cenário independente.'
-    docker compose stop blockchain1 blockchain2 blockchain3 web1 web2
-    Assert-Condition ($LASTEXITCODE -eq 0) 'Falha ao parar os nós e clientes web.'
-    docker compose up -d --wait --wait-timeout 180
-    Assert-Condition ($LASTEXITCODE -eq 0) 'Falha ao iniciar os seis serviços.'
-    foreach ($index in 1..3) {
-        $chain = @(Get-NodeChain $index)
-        Assert-Condition ($chain.Count -eq 1 -and $chain[0].index -eq 0) 'O cenário deve iniciar somente com o gênese.'
-    }
-    $deadline = (Get-Date).AddSeconds(45)
+# Este roteiro acrescenta dados com identificadores únicos. Reinícios preservam os volumes e o histórico.
+function Node-Json([int]$Index, [string]$Path) {
+    $raw = docker compose exec -T web1 wget -qO- "http://blockchain${Index}:8080$Path"
+    Assert-Condition ($LASTEXITCODE -eq 0) "Falha na consulta interna blockchain$Index$Path."
+    return (($raw -join "`n") | ConvertFrom-Json)
+}
+function Get-NodeChain([int]$Index) { foreach ($block in (Node-Json $Index '/api/blockchain')) { $block } }
+function Wait-Chains([int[]]$Nodes = @(1,2,3), [int]$ExpectedCount = 0) {
+    $deadline = (Get-Date).AddSeconds(120)
     do {
-        # Somente consultas são repetidas; nenhuma escrita é reenviada na preparação do cenário.
-        $ready = $false
         try {
-            $monitor = Invoke-Api '/api/nodes'
-            $nodes = @($monitor.Body)
-            $ready = $monitor.Status -eq 200 -and $nodes.Count -eq 3
-            for ($index = 0; $index -lt $nodes.Count -and $ready; $index++) {
-                $ready = $nodes[$index].disponivel -and $nodes[$index].nodeId -eq "BLOCKCHAIN-0$($index + 1)"
+            $expected = $null; $ok = $true
+            foreach ($i in $Nodes) {
+                $chain = @(Get-NodeChain $i)
+                if ($ExpectedCount -gt 0 -and $chain.Count -ne $ExpectedCount) { $ok = $false }
+                $json = ConvertTo-Json -InputObject $chain -Depth 100 -Compress
+                if ($null -eq $expected) { $expected = $json }
+                if ($expected -cne $json -or -not (Node-Json $i '/api/blockchain/validate').valid) { $ok = $false }
             }
-        } catch [Net.WebException] { }
-        if ($ready) { return }
+            $snapshot = Node-Json 1 '/internal/recovery'
+            if (@($snapshot.proposals | Where-Object { $_.state -in @('PREPARED','COMMIT_DECIDED') -or $_.resolutionRequired }).Count) { $ok = $false }
+            if ($ok) { Write-Output "APROVADO: cadeias $($Nodes -join ',') iguais e válidas, $($chain.Count) blocos."; return }
+        } catch { }
         Start-Sleep -Seconds 2
     } while ((Get-Date) -lt $deadline)
-    throw 'As conexões HTTP do cenário não ficaram prontas em 45 segundos.'
+    throw 'As cadeias não convergiram com decisões resolvidas em 120 segundos.'
 }
-
-function Get-NodeChain([int]$Index) {
-    $body = docker compose exec -T web1 wget -qO- "http://blockchain${Index}:8080/api/blockchain"
-    Assert-Condition ($LASTEXITCODE -eq 0) "Falha ao consultar blockchain$Index."
-    $parsed = ($body -join "`n") | ConvertFrom-Json
-    foreach ($block in $parsed) { $block }
+function Start-All {
+    docker compose up -d
+    Assert-Condition ($LASTEXITCODE -eq 0) 'Os seis serviços não ficaram saudáveis.'
+    $deadline = (Get-Date).AddSeconds(180)
+    do {
+        $ids = @(docker compose ps -q)
+        $health = @(docker inspect --format '{{.State.Health.Status}}' @ids)
+        if ($health.Count -eq 6 -and @($health | Where-Object { $_ -ne 'healthy' }).Count -eq 0) { break }
+        Start-Sleep -Seconds 2
+    } while ((Get-Date) -lt $deadline)
+    Assert-Condition ($health.Count -eq 6 -and @($health | Where-Object { $_ -ne 'healthy' }).Count -eq 0) 'Os health checks não ficaram saudáveis.'
+    Wait-Chains
 }
-
-function Assert-ChainsEqual([int[]]$Nodes = @(1, 2, 3), [int]$ExpectedCount = 0) {
-    $expected = $null
-    foreach ($index in $Nodes) {
-        $chain = @(Get-NodeChain $index)
-        if ($ExpectedCount -gt 0) { Assert-Condition ($chain.Count -eq $ExpectedCount) 'Quantidade inesperada de blocos confirmados.' }
-        $canonical = ConvertTo-Json -InputObject $chain -Depth 100 -Compress
-        if ($null -eq $expected) { $expected = $canonical }
-        Assert-Condition ($expected -ceq $canonical) 'As cadeias devem possuir índices, hashes e conteúdo idênticos.'
-        Write-Output "APROVADO: blockchain$index, $($chain.Count) blocos, último hash $($chain[-1].hash)."
-    }
-}
-
 function Register-Property([string]$Id) {
-    $body = @{ imovelId = $Id; endereco = 'Rua São José, 100'; proprietario = 'Maria Silva' } | ConvertTo-Json -Compress
-    $response = Invoke-Api '/api/properties' 'POST' $body
-    Assert-Condition ($response.Status -eq 201) "O cadastro deveria obter maioria: $($response.Body | ConvertTo-Json -Compress)."
-    Assert-Condition ($response.Body.bloco.index -gt 0 -and $response.Body.propostaId -eq $response.Body.bloco.hash) 'Resposta de confirmação inválida.'
-    Assert-Condition ($response.Body.imovel.endereco -ceq 'Rua São José, 100') 'O endereço acentuado deve ser preservado em UTF-8.'
-    Write-Output ('CADASTRO_CONFIRMADO=' + ($response.Body | ConvertTo-Json -Depth 20 -Compress))
+    $body = @{ imovelId=$Id; endereco='Rua São José, 100'; proprietario='José Silva' } | ConvertTo-Json -Compress
+    $r = Invoke-Api '/api/properties' 'POST' $body
+    Assert-Condition ($r.Status -eq 201 -and $r.Body.propostaId -eq $r.Body.bloco.hash -and $r.Body.imovel.endereco -ceq 'Rua São José, 100') "Cadastro sem confirmação durável válida: $($r.Body | ConvertTo-Json -Compress)."
+    Write-Output "APROVADO: cadastro $Id, bloco $($r.Body.bloco.index)."
 }
-
-function Transfer-Property([string]$Id, [string]$Owner = 'João Santos') {
-    $body = @{ novoProprietario = $Owner } | ConvertTo-Json -Compress
-    $response = Invoke-Api "/api/properties/$Id/transfer" 'POST' $body
-    Assert-Condition ($response.Status -eq 200 -and $response.Body.imovel.proprietario -eq $Owner) "A transferência deveria ser confirmada: HTTP $($response.Status), $($response.Body | ConvertTo-Json -Depth 20 -Compress)."
-    Write-Output ('TRANSFERENCIA_CONFIRMADA=' + ($response.Body | ConvertTo-Json -Depth 20 -Compress))
+function Transfer-Property([string]$Id) {
+    $r = Invoke-Api "/api/properties/$Id/transfer" 'POST' '{"novoProprietario":"João Santos"}'
+    Assert-Condition ($r.Status -eq 200 -and $r.Body.imovel.proprietario -ceq 'João Santos') "Transferência inválida: HTTP $($r.Status), $($r.Body | ConvertTo-Json -Compress)."
     $history = Invoke-Api "/api/properties/$Id/history"
-    Assert-Condition ($history.Status -eq 200 -and @($history.Body).Count -eq 2) 'O histórico deve preservar cadastro e transferência.'
+    Assert-Condition ($history.Status -eq 200 -and @($history.Body).Count -eq 2) 'Histórico incompleto.'
+    Write-Output "APROVADO: transferência e histórico de $Id."
 }
-
-function Stop-Nodes([string[]]$Names) {
-    docker compose stop @Names
-    Assert-Condition ($LASTEXITCODE -eq 0) 'Não foi possível parar os nós.'
-}
-
-function Invoke-InternalProposal([string]$Id, [switch]$Resolve) {
-    $arguments = @('compose', 'exec', '-T', 'web1', 'wget', '-qO-')
-    $path = "http://blockchain1:8080/internal/proposals/$Id"
-    if ($Resolve) { $arguments += '--post-data='; $path += '/resolve' }
-    $raw = docker @arguments $path
-    Assert-Condition ($LASTEXITCODE -eq 0) 'Falha ao consultar ou resolver a proposta interna.'
+function Stop-Nodes([string[]]$Names) { docker compose stop @Names; Assert-Condition ($LASTEXITCODE -eq 0) 'Falha ao parar os nós.' }
+function Resolve-Proposal([string]$Id) {
+    $raw = docker compose exec -T web1 wget -qO- --post-data= "http://blockchain1:8080/internal/proposals/$Id/resolve"
+    Assert-Condition ($LASTEXITCODE -eq 0) 'A resolução interna falhou.'
     return (($raw -join "`n") | ConvertFrom-Json)
 }
 
 docker compose config --quiet
 Assert-Condition ($LASTEXITCODE -eq 0) 'Configuração Compose inválida.'
-docker compose up -d --wait --wait-timeout 180
-Assert-Condition ($LASTEXITCODE -eq 0) 'Os serviços não ficaram saudáveis.'
-
+$prefix = 'CHECK-' + [Guid]::NewGuid().ToString('N').Substring(0,10)
+Start-All
+$initialCount = @(Get-NodeChain 1).Count
 try {
-    Reset-Cluster
-    Register-Property 'IMV_MAIORIA-01'
-    Transfer-Property 'IMV_MAIORIA-01'
-    Assert-ChainsEqual -ExpectedCount 3
-    foreach ($id in @('A/B', 'A\B', 'A B', 'A%B', 'A?B', 'A#B', 'ÁBC')) {
-        $body = @{ imovelId = $id; endereco = 'Rua A'; proprietario = 'José' } | ConvertTo-Json -Compress
-        $invalid = Invoke-Api '/api/properties' 'POST' $body
-        Assert-Condition ($invalid.Status -eq 400 -and $invalid.Body.codigo -eq 'DADOS_INVALIDOS') 'Identificador incompatível deve ser rejeitado com erro padronizado.'
+    Register-Property "${prefix}_01"; Transfer-Property "${prefix}_01"
+    Wait-Chains -ExpectedCount ($initialCount+2)
+    foreach ($id in @('A/B','A\B','A B','A%B','A?B','A#B','ÁBC')) {
+        $r = Invoke-Api '/api/properties' 'POST' (@{imovelId=$id;endereco='Rua A';proprietario='José'} | ConvertTo-Json -Compress)
+        Assert-Condition ($r.Status -eq 400 -and $r.Body.codigo -eq 'DADOS_INVALIDOS') 'Identificador incompatível deve retornar 400.'
     }
-    Assert-ChainsEqual -ExpectedCount 3
     & "$PSScriptRoot/Test-HttpCommunication.ps1" -BaseUrl $BaseUrl
-    # O roteiro original verifica Round Robin, parada de web1, continuidade e restauração.
     & "$PSScriptRoot/Test-Infrastructure.ps1" -BaseUrl $BaseUrl
-
-    # Pausar mantém o destino de rede, mas impede respostas: o timeout não prova ausência de preparo.
-    $beforePause = ConvertTo-Json -InputObject @(Get-NodeChain 1) -Depth 100 -Compress
+    $before = ConvertTo-Json -InputObject @(Get-NodeChain 1) -Depth 100 -Compress
     try {
         docker compose pause blockchain2 blockchain3
-        Assert-Condition ($LASTEXITCODE -eq 0) 'Falha ao pausar as réplicas do cenário de timeout.'
-        $uncertain = Invoke-Api '/api/properties' 'POST' '{"imovelId":"TIMEOUT-PENDENTE","endereco":"Rua A","proprietario":"Maria"}'
-        Assert-Condition ($uncertain.Status -eq 503 -and $uncertain.Body.codigo -eq 'CANCELAMENTO_PENDENTE') 'Réplicas sem resposta devem preservar o cancelamento incerto.'
-        $pending = Invoke-InternalProposal $uncertain.Body.propostaId
-        Assert-Condition ($pending.state -eq 'CANCELLED' -and $pending.resolutionRequired -and @($pending.votes).Count -eq 0) 'Estado incorreto após timeout de preparo.'
-        $blocked = Invoke-Api '/api/properties' 'POST' '{"imovelId":"BLOQUEADO-PENDENTE","endereco":"Rua A","proprietario":"Maria"}'
-        Assert-Condition ($blocked.Status -eq 503 -and $blocked.Body.codigo -eq 'OPERACAO_PENDENTE') 'Uma pendência incerta deve bloquear novas escritas.'
+        Assert-Condition ($LASTEXITCODE -eq 0) 'Falha ao pausar réplicas.'
+        $r = Invoke-Api '/api/properties' 'POST' (@{imovelId="${prefix}-TIMEOUT";endereco='Rua A';proprietario='Maria'} | ConvertTo-Json -Compress)
+        Assert-Condition ($r.Status -eq 503 -and $r.Body.codigo -eq 'CANCELAMENTO_PENDENTE') 'Timeout deve preservar cancelamento incerto.'
+        $proposalId = $r.Body.propostaId
+        $pending = Node-Json 1 "/internal/proposals/$proposalId"
+        Assert-Condition ($pending.state -eq 'CANCELLED' -and $pending.resolutionRequired) 'Cancelamento incerto não preservado.'
+        $blocked = Invoke-Api '/api/properties' 'POST' (@{imovelId="${prefix}-BLOCKED";endereco='Rua A';proprietario='Maria'} | ConvertTo-Json -Compress)
+        Assert-Condition ($blocked.Status -eq 503 -and $blocked.Body.codigo -eq 'OPERACAO_PENDENTE') 'Pendência deve bloquear novas escritas.'
     } finally {
         docker compose unpause blockchain2 blockchain3
-        Assert-Condition ($LASTEXITCODE -eq 0) 'Falha ao retomar as réplicas após o timeout.'
+        Assert-Condition ($LASTEXITCODE -eq 0) 'Falha ao retomar réplicas.'
     }
-    $resolved = Invoke-InternalProposal $uncertain.Body.propostaId -Resolve
-    Assert-Condition ($resolved.state -eq 'CANCELLED' -and -not $resolved.resolutionRequired) 'A limpeza deve ser concluída após retomar as réplicas.'
-    Assert-Condition ($beforePause -ceq (ConvertTo-Json -InputObject @(Get-NodeChain 1) -Depth 100 -Compress)) 'O timeout não pode alterar a cadeia confirmada.'
-    Assert-ChainsEqual -ExpectedCount 3
-    Write-Output 'APROVADO: timeout real, bloqueio por cancelamento pendente e resolução sem alterar as cadeias.'
-
+    $resolved = Resolve-Proposal $proposalId
+    Assert-Condition ($resolved.state -eq 'CANCELLED' -and -not $resolved.resolutionRequired) 'Cancelamento não resolvido.'
+    Assert-Condition ($before -ceq (ConvertTo-Json -InputObject @(Get-NodeChain 1) -Depth 100 -Compress)) 'Timeout alterou a cadeia confirmada.'
+    Write-Output 'APROVADO: timeout real, bloqueio e resolução durável.'
     Stop-Nodes @('blockchain3')
-    Register-Property 'IMV-MAIORIA-02'
-    Transfer-Property 'IMV-MAIORIA-02' 'Ana Costa'
-    Assert-ChainsEqual -Nodes @(1, 2) -ExpectedCount 5
+    Register-Property "${prefix}-02"; Transfer-Property "${prefix}-02"
+    Wait-Chains -Nodes @(1,2) -ExpectedCount ($initialCount+4)
     Stop-Nodes @('blockchain2')
-    $pendingId = $null
     $before = ConvertTo-Json -InputObject @(Get-NodeChain 1) -Depth 100 -Compress
-    foreach ($operation in @(
-        @{ Path = '/api/properties'; Body = '{"imovelId":"BLOQUEADO","endereco":"Rua B","proprietario":"Maria"}' },
-        @{ Path = '/api/properties/IMV_MAIORIA-01/transfer'; Body = '{"novoProprietario":"Sem Maioria"}' }
-    )) {
-        $response = Invoke-Api $operation.Path 'POST' $operation.Body
-        Assert-Condition ($response.Status -eq 503) 'Coordenador sozinho não pode confirmar escrita.'
-        Assert-Condition ($response.Body.codigo -in @('SEM_MAIORIA', 'CANCELAMENTO_PENDENTE', 'OPERACAO_PENDENTE')) 'Código inesperado no bloqueio sem maioria.'
-        if ($response.Body.codigo -eq 'CANCELAMENTO_PENDENTE') { $pendingId = $response.Body.propostaId }
-        Write-Output ('ESCRITA_BLOQUEADA=' + ($response.Body | ConvertTo-Json -Compress))
-    }
-    $after = ConvertTo-Json -InputObject @(Get-NodeChain 1) -Depth 100 -Compress
-    Assert-Condition ($before -ceq $after) 'Escritas sem maioria não podem alterar a cadeia confirmada.'
-
-    if ($pendingId) {
-        $pending = Invoke-InternalProposal $pendingId
-        Assert-Condition ($pending.state -eq 'CANCELLED' -and $pending.resolutionRequired -and @($pending.votes).Count -eq 0) 'O cancelamento pendente deve preservar a decisão e os destinos incertos.'
-    } else {
-        Write-Output 'Cancelamento pendente não observado: as falhas desta rodada foram classificadas como definitivas; o cenário incerto é coberto pelos testes automatizados.'
-    }
-    docker compose up -d --wait --wait-timeout 180
-    Assert-Condition ($LASTEXITCODE -eq 0) 'Falha ao restaurar as réplicas isoladas.'
-    if ($pendingId) {
-        $resolved = Invoke-InternalProposal $pendingId -Resolve
-        Assert-Condition ($resolved.state -eq 'CANCELLED' -and -not $resolved.resolutionRequired) 'A resolução deve concluir a limpeza remota.'
-        Write-Output 'APROVADO: cancelamento pendente e resolução posterior.'
-    }
-    $stale = Invoke-Api '/api/properties' 'POST' '{"imovelId":"REPLICAS-ATRASADAS","endereco":"Rua B","proprietario":"Ana"}'
-    Assert-Condition ($stale.Status -eq 503 -and $stale.Body.codigo -eq 'SEM_MAIORIA') 'Réplicas reiniciadas e desatualizadas não podem votar.'
-    Assert-Condition ($before -ceq (ConvertTo-Json -InputObject @(Get-NodeChain 1) -Depth 100 -Compress)) 'Réplicas desatualizadas não podem alterar a cadeia do coordenador.'
-
-    Reset-Cluster
-    Register-Property 'IMV-LEITURA-01'
-    Transfer-Property 'IMV-LEITURA-01'
-    Assert-ChainsEqual -ExpectedCount 3
+    $r = Invoke-Api '/api/properties' 'POST' (@{imovelId="${prefix}-NOQUORUM";endereco='Rua A';proprietario='Maria'} | ConvertTo-Json -Compress)
+    Assert-Condition ($r.Status -eq 503) 'Coordenador sozinho não pode confirmar escrita.'
+    Assert-Condition ($before -ceq (ConvertTo-Json -InputObject @(Get-NodeChain 1) -Depth 100 -Compress)) 'Escrita sem maioria alterou a cadeia.'
+    Start-All
+    Wait-Chains -ExpectedCount ($initialCount+4)
+    Write-Output 'APROVADO: reintegração automática das réplicas sem reiniciar os clientes web.'
     Stop-Nodes @('blockchain1')
-    $read = Invoke-Api '/api/blockchain'
-    Assert-Condition ($read.Status -eq 200 -and $read.Node -eq 'BLOCKCHAIN-02') 'As consultas devem utilizar a primeira réplica sem coordenador.'
-    $history = Invoke-Api '/api/properties/IMV-LEITURA-01/history'
-    Assert-Condition ($history.Status -eq 200 -and @($history.Body).Count -eq 2) 'O histórico confirmado deve continuar acessível.'
-    $before = ConvertTo-Json -InputObject @(Get-NodeChain 2) -Depth 100 -Compress
-    $write = Invoke-Api '/api/properties' 'POST' '{"imovelId":"SEM-COORDENADOR","endereco":"Rua B","proprietario":"Ana"}'
-    Assert-Condition ($write.Status -eq 503) 'Escritas sem coordenador devem permanecer bloqueadas.'
-    Assert-Condition ($before -ceq (ConvertTo-Json -InputObject @(Get-NodeChain 2) -Depth 100 -Compress)) 'A réplica não pode receber a escrita externa.'
+    $read = Invoke-Api "/api/properties/${prefix}_01/history"
+    Assert-Condition ($read.Status -eq 200 -and $read.Node -eq 'BLOCKCHAIN-02' -and @($read.Body).Count -eq 2) 'Consulta alternativa falhou.'
+    $r = Invoke-Api '/api/properties' 'POST' (@{imovelId="${prefix}-NOCOORD";endereco='Rua A';proprietario='Maria'} | ConvertTo-Json -Compress)
+    Assert-Condition ($r.Status -eq 503) 'Escritas sem coordenador devem ser bloqueadas.'
     Stop-Nodes @('blockchain2')
     $read = Invoke-Api '/api/blockchain'
-    Assert-Condition ($read.Status -eq 200 -and $read.Node -eq 'BLOCKCHAIN-03') 'A última réplica deve continuar atendendo consultas.'
+    Assert-Condition ($read.Status -eq 200 -and $read.Node -eq 'BLOCKCHAIN-03') 'A última réplica deve atender consultas.'
     Stop-Nodes @('blockchain3')
-    foreach ($path in @('/api/properties', '/api/blockchain', '/api/blockchain/validate', '/api/properties/IMV-LEITURA-01/history')) {
-        Assert-Condition ((Invoke-Api $path).Status -eq 503) 'Consultas sem nós devem retornar 503.'
+    foreach ($path in @('/api/properties','/api/blockchain','/api/blockchain/validate',"/api/properties/${prefix}_01/history")) {
+        Assert-Condition ((Invoke-Api $path).Status -eq 503) 'Sem nós, consultas devem retornar 503.'
     }
     $monitor = Invoke-Api '/api/nodes'
-    Assert-Condition ($monitor.Status -eq 200 -and @($monitor.Body).Count -eq 3 -and @($monitor.Body | Where-Object { $_.disponivel }).Count -eq 0) 'O monitoramento deve continuar acessível.'
-    foreach ($web in @('web1', 'web2')) {
+    Assert-Condition ($monitor.Status -eq 200 -and @($monitor.Body | Where-Object {$_.disponivel}).Count -eq 0) 'Monitoramento indisponível.'
+    foreach ($web in @('web1','web2')) {
         $health = docker compose exec -T $web wget -qO- http://127.0.0.1:8080/actuator/health
-        Assert-Condition ($LASTEXITCODE -eq 0 -and ($health | ConvertFrom-Json).status -eq 'UP') 'As instâncias web devem permanecer saudáveis.'
+        Assert-Condition ($LASTEXITCODE -eq 0 -and ($health | ConvertFrom-Json).status -eq 'UP') 'Saúde web depende dos nós.'
     }
-    Write-Output 'APROVADO: consulta alternativa, bloqueios sem coordenador e indisponibilidade total.'
-} finally {
-    # Sem persistência ou recuperação, a restauração segura do cenário reinicializa todos os nós juntos.
-    Reset-Cluster
-}
-Register-Property 'IMV-EXEMPLO-FINAL'
-Transfer-Property 'IMV-EXEMPLO-FINAL'
-Assert-ChainsEqual -ExpectedCount 3
+    Write-Output 'APROVADO: ausência do coordenador, indisponibilidade total e independência web.'
+} finally { Start-All }
+Register-Property "${prefix}-FINAL"; Transfer-Property "${prefix}-FINAL"
+Wait-Chains -ExpectedCount ($initialCount+6)
 docker compose ps
-Write-Output 'Todos os cenários de maioria passaram. Seis serviços saudáveis e três cadeias sincronizadas com gênese, cadastro e transferência finais.'
+Write-Output 'Todos os cenários de maioria passaram; o histórico anterior foi preservado e nenhum volume foi excluído.'

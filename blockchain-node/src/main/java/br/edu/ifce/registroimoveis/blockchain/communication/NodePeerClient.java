@@ -65,6 +65,9 @@ public class NodePeerClient {
     public ProposalStatus confirm(URI node, BlockProposal proposal) { return send(node, "/internal/proposals/" + proposal.proposalId() + "/confirm", proposal); }
     public ProposalStatus cancel(URI node, BlockProposal proposal) { return send(node, "/internal/proposals/" + proposal.proposalId() + "/cancel", proposal); }
     public ProposalStatus proposalStatus(URI node, String id) { return get(node, "/internal/proposals/" + id, ProposalStatus.class); }
+    public br.edu.ifce.registroimoveis.blockchain.replication.RecoverySnapshot recovery(URI node) {
+        return get(node, "/internal/recovery", br.edu.ifce.registroimoveis.blockchain.replication.RecoverySnapshot.class);
+    }
 
     private ProposalStatus send(URI node, String path, BlockProposal proposal) {
         try {

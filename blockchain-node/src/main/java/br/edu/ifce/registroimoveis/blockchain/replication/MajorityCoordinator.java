@@ -27,7 +27,7 @@ public class MajorityCoordinator {
     private final NodePeerClient peers;
     // Este monitor serializa escritas, mas não é utilizado pelas consultas ou pela cadeia.
     private final Object writes = new Object();
-    private final Map<String, List<URI>> uncertainPreparation = new LinkedHashMap<>();
+
 
     public MajorityCoordinator(NodeProperties node, ProposalStore store, PropertyService properties, NodePeerClient peers) {
         this.node = node; this.store = store; this.properties = properties; this.peers = peers;
@@ -35,6 +35,11 @@ public class MajorityCoordinator {
 
     public ConfirmedOperation register(RegisterPropertyRequest request) { return execute(() -> properties.prepareRegistration(request)); }
     public ConfirmedOperation transfer(TransferPropertyRequest request) { return execute(() -> properties.prepareTransfer(request)); }
+    public void requireReadable() {
+        if (node.role() == NodeProperties.Role.COORDENADOR && store.valid() && !store.activated()) {
+            throw new ApiException(503, "NOS_EM_INICIALIZACAO", "A nova encarnação do coordenador ainda não possui histórico autoritativo verificado.");
+        }
+    }
 
     private ConfirmedOperation execute(Supplier<Block> create) {
         synchronized (writes) {
@@ -49,7 +54,7 @@ public class MajorityCoordinator {
             try {
                 for (var replica : node.replicaUrls()) {
                     contacted.add(replica);
-                    uncertainPreparation.put(proposal.proposalId(), List.copyOf(contacted));
+                    store.contact(proposal.proposalId(), replica);
                     ProposalStatus receipt = null;
                     try { receipt = peers.prepare(replica, proposal); }
                     catch (ApiException failure) {
@@ -63,7 +68,7 @@ public class MajorityCoordinator {
                         votes.add(new ProposalStatus.Vote(receipt.nodeId(), receipt.nodeEpoch(), replica.toString()));
                     } else { uncertain.add(replica); }
                 }
-                uncertainPreparation.put(proposal.proposalId(), List.copyOf(uncertain));
+
                 if (votes.isEmpty()) {
                     cancelUnconfirmed(proposal, uncertain);
                     if (store.status(proposal.proposalId()).resolutionRequired()) {
@@ -75,9 +80,9 @@ public class MajorityCoordinator {
                 completeDecision(proposal);
                 return result(proposal);
             } catch (RuntimeException failure) {
+                if (!store.valid()) { throw failure; }
                 var state = store.status(proposal.proposalId()).state();
                 if (state == ProposalState.PREPARED) {
-                    uncertainPreparation.put(proposal.proposalId(), List.copyOf(contacted));
                     try { cancelUnconfirmed(proposal, contacted); }
                     catch (RuntimeException cleanup) { failure.addSuppressed(cleanup); }
                 }
@@ -98,10 +103,10 @@ public class MajorityCoordinator {
             var proposal = store.proposal(id);
             var status = store.status(id);
             if (status.state() == ProposalState.COMMIT_DECIDED || status.state() == ProposalState.CONFIRMED) { completeDecision(proposal); }
-            else if (status.state() == ProposalState.CANCELLED) { cancelUnconfirmed(proposal, uncertainPreparation.getOrDefault(id, List.of())); }
+            else if (status.state() == ProposalState.CANCELLED) { cancelUnconfirmed(proposal, store.targets(id)); }
             else if (status.state() == ProposalState.PREPARED) {
                 // O monitor exclui um fluxo de escrita ainda executando esta proposta.
-                cancelUnconfirmed(proposal, uncertainPreparation.getOrDefault(id, node.replicaUrls()));
+                cancelUnconfirmed(proposal, store.targets(id).isEmpty() ? node.replicaUrls() : store.targets(id));
             }
             return store.status(id);
         }
@@ -117,6 +122,20 @@ public class MajorityCoordinator {
             catch (ApiException failure) {
                 try { receipt = peers.proposalStatus(uri, proposal.proposalId()); }
                 catch (ApiException unknown) { /* A decisão permanece registrada; nunca é cancelada aqui. */ }
+            }
+            if (receipt != null && matches(receipt, proposal) && receipt.state() == ProposalState.PREPARED
+                    && vote.isPresent() && vote.get().nodeId().equals(receipt.nodeId())
+                    && !vote.get().nodeEpoch().equals(receipt.nodeEpoch()) && decision.state() == ProposalState.COMMIT_DECIDED) {
+                // Volume recriado: exige novo ACK durável antes de vincular o voto à nova encarnação.
+                try {
+                    var prepared = peers.prepare(uri, proposal);
+                    if (matches(prepared, proposal) && prepared.state() == ProposalState.PREPARED) {
+                        store.refreshVote(proposal.proposalId(), new ProposalStatus.Vote(prepared.nodeId(), prepared.nodeEpoch(), uri.toString()));
+                        decision = store.status(proposal.proposalId());
+                        vote = decision.votes().stream().filter(value -> value.url().equals(uri.toString())).findFirst();
+                        receipt = peers.confirm(uri, proposal);
+                    }
+                } catch (ApiException unresolved) { receipt = null; }
             }
             if (matches(receipt, proposal) && receipt.state() == ProposalState.CONFIRMED
                     && !node.id().equals(receipt.nodeId())
@@ -134,8 +153,8 @@ public class MajorityCoordinator {
 
     private void cancelUnconfirmed(BlockProposal proposal, Collection<URI> uncertain) {
         var remaining = new LinkedHashSet<>(uncertain);
-        uncertainPreparation.put(proposal.proposalId(), List.copyOf(remaining));
-        store.cancel(proposal, !remaining.isEmpty());
+
+        store.cancel(proposal, !remaining.isEmpty(), remaining);
         RuntimeException unexpected = null;
         for (var uri : new LinkedHashSet<>(uncertain)) {
             try {
@@ -147,8 +166,8 @@ public class MajorityCoordinator {
                 else if (unexpected != failure) { unexpected.addSuppressed(failure); }
             }
         }
-        uncertainPreparation.put(proposal.proposalId(), List.copyOf(remaining));
-        store.cancel(proposal, !remaining.isEmpty());
+
+        store.cancel(proposal, !remaining.isEmpty(), remaining);
         if (unexpected != null) {
             LOG.error("Falha inesperada no cancelamento da proposta {}.", proposal.proposalId(), unexpected);
             throw new ApiException(500, "ERRO_INTERNO", "Falha na limpeza remota; a proposta exige resolução.", proposal.proposalId(), unexpected);
