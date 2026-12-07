@@ -198,7 +198,7 @@ class WebCommunicationTests {
     void unexpectedPostSuccessCannotBecomeAFictitiousConfirmation() throws Exception {
         coordinator.reply("POST", "/api/properties", 201, "{\"confirmado\":true}");
         mvc.perform(post("/api/properties").contentType(MediaType.APPLICATION_JSON).content(REGISTER))
-                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.codigo").value("CONFIRMACAO_INDISPONIVEL"));
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.codigo").value("RESULTADO_INCERTO"));
     }
 
     @Test
@@ -206,5 +206,50 @@ class WebCommunicationTests {
         mvc.perform(post("/api/properties").contentType(MediaType.APPLICATION_JSON).content("{"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
         assertThat(coordinator.count("POST", "/api/properties")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/properties", "/api/properties/IMV001/transfer"})
+    void confirmedWritesPropagateStatusBlockIndexAndHash(String path) throws Exception {
+        var hash = "a".repeat(64);
+        var body = "{\"propostaId\":\"" + hash + "\",\"bloco\":{\"index\":1,\"hash\":\"" + hash + "\"},\"imovel\":{\"imovelId\":\"IMV001\"}}";
+        int expected = path.endsWith("/transfer") ? 200 : 201;
+        coordinator.reply("POST", path, expected, body);
+        var input = expected == 200 ? "{\"novoProprietario\":\"João\"}" : REGISTER;
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(input))
+                .andExpect(status().is(expected)).andExpect(jsonPath("$.bloco.index").value(1)).andExpect(jsonPath("$.bloco.hash").value(hash));
+        assertThat(coordinator.count("POST", path)).isEqualTo(1);
+        assertThat(replica1.count("POST", path)).isZero();
+        assertThat(replica2.count("POST", path)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SEM_MAIORIA", "RESULTADO_INCERTO", "OPERACAO_PENDENTE", "CANCELAMENTO_PENDENTE"})
+    void majorityFailuresPreserveTheirSpecificCodeAndProposalId(String code) throws Exception {
+        var id = "b".repeat(64);
+        coordinator.reply("POST", "/api/properties", 503, "{\"codigo\":\"" + code + "\",\"propostaId\":\"" + id + "\"}");
+        var response = mvc.perform(post("/api/properties").contentType(MediaType.APPLICATION_JSON).content(REGISTER))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.codigo").value(code));
+        if (!code.equals("SEM_MAIORIA")) { response.andExpect(jsonPath("$.propostaId").value(id)); }
+        assertThat(replica1.count("POST", "/api/properties")).isZero();
+    }
+
+    @Test
+    void internalReplicationEndpointsAreNotProxiedByTheWebApi() throws Exception {
+        mvc.perform(post("/internal/proposals").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isNotFound());
+        assertThat(coordinator.count("POST", "/internal/proposals")).isZero();
+    }
+
+    @Test
+    void writesCanUseALongerTimeoutThanReadQueries() throws Exception {
+        var settings = new BlockchainProperties(coordinator.url(), List.of(replica1.url(), replica2.url()),
+                "BLOCKCHAIN-01", List.of("BLOCKCHAIN-02", "BLOCKCHAIN-03"), Duration.ofMillis(300), Duration.ofMillis(200), Duration.ofSeconds(2));
+        var client = new NodeHttpClient(settings, mapper);
+        var hash = "c".repeat(64);
+        coordinator.delayed("POST", "/api/properties", 201,
+                "{\"propostaId\":\"" + hash + "\",\"bloco\":{\"index\":1,\"hash\":\"" + hash + "\"}}", 600);
+        assertThat(client.post(coordinator.url().resolve("/api/properties"), new BlockchainGateway.RegistrationInput("IMV001", "Rua A", "Maria")).status()).isEqualTo(201);
+        assertThat(coordinator.count("POST", "/api/properties")).isEqualTo(1);
     }
 }

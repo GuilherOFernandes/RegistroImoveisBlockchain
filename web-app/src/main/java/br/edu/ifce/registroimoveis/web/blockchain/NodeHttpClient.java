@@ -16,15 +16,21 @@ import org.springframework.web.client.RestClientException;
 @Component
 public class NodeHttpClient {
     private final RestClient http;
+    private final RestClient writes;
     private final ObjectMapper mapper;
 
     public NodeHttpClient(BlockchainProperties settings, ObjectMapper mapper) {
         this.mapper = mapper;
         var client = HttpClient.newBuilder().connectTimeout(settings.connectTimeout())
                 .followRedirects(HttpClient.Redirect.NEVER).build();
+        this.http = create(client, settings.readTimeout(), mapper);
+        this.writes = create(client, settings.writeTimeout(), mapper);
+    }
+
+    private RestClient create(HttpClient client, java.time.Duration timeout, ObjectMapper mapper) {
         var factory = new JdkClientHttpRequestFactory(client);
-        factory.setReadTimeout(settings.readTimeout());
-        this.http = RestClient.builder().requestFactory(factory).messageConverters(converters -> {
+        factory.setReadTimeout(timeout);
+        return RestClient.builder().requestFactory(factory).messageConverters(converters -> {
             converters.removeIf(MappingJackson2HttpMessageConverter.class::isInstance);
             converters.add(new MappingJackson2HttpMessageConverter(mapper));
         }).build();
@@ -42,17 +48,23 @@ public class NodeHttpClient {
         }
     }
 
-    public void post(URI uri, Object body) {
+    public WriteResult post(URI uri, Object body) {
         try {
             // Uma única tentativa, sem redirecionamentos e sem reutilizar o fluxo de consultas alternativas.
-            http.post().uri(uri).contentType(MediaType.APPLICATION_JSON).body(body).retrieve()
-                    .onStatus(status -> true, (request, response) -> {
-                        if (response.getStatusCode().is2xxSuccessful()) {
-                            throw new RemoteNodeException(503, "CONFIRMACAO_INDISPONIVEL",
-                                    "A confirmação distribuída ainda não está disponível. A escrita não pode ser apresentada como confirmada.");
-                        }
-                        throw remoteError(response);
-                    }).toBodilessEntity();
+            int expected = uri.getPath().endsWith("/transfer") ? 200 : 201;
+            var response = writes.post().uri(uri).contentType(MediaType.APPLICATION_JSON).body(body).retrieve()
+                    .onStatus(status -> !status.is2xxSuccessful(), (request, result) -> {
+                        throw remoteError(result);
+                    }).toEntity(JsonNode.class);
+            var result = response.getBody();
+            if (response.getStatusCode().value() != expected || result == null
+                    || !result.path("bloco").path("index").isIntegralNumber()
+                    || result.path("bloco").path("index").longValue() < 1
+                    || !result.path("bloco").path("hash").asText().matches("[0-9a-f]{64}")
+                    || !result.path("propostaId").asText().equals(result.path("bloco").path("hash").asText())) {
+                throw new RemoteNodeException(503, "RESULTADO_INCERTO", "O coordenador não apresentou uma confirmação válida. Não repita automaticamente a operação.");
+            }
+            return new WriteResult(expected, result);
         } catch (RestClientException exception) {
             throw new RemoteNodeException(503, "ESCRITA_INCONCLUSIVA",
                     "Não foi possível obter a confirmação do coordenador. A solicitação não foi repetida automaticamente.");
@@ -62,9 +74,14 @@ public class NodeHttpClient {
     private RemoteNodeException remoteError(ClientHttpResponse response) throws IOException {
         int status = response.getStatusCode().value();
         String code = "";
+        String proposalId = null;
         try {
             var body = mapper.readTree(response.getBody());
-            if (body != null) { code = body.path("codigo").asText(""); }
+            if (body != null) {
+                code = body.path("codigo").asText("");
+                var reported = body.path("propostaId").asText("");
+                if (reported.matches("[0-9a-f]{64}")) { proposalId = reported; }
+            }
         } catch (IOException ignored) {
             // A classificação HTTP não depende de mensagens arbitrárias do servidor remoto.
         }
@@ -78,9 +95,13 @@ public class NodeHttpClient {
             case 500 -> new RemoteNodeException(500,
                     java.util.Set.of("INTEGRIDADE_INVALIDA", "OPERACAO_INCONSISTENTE").contains(code) ? code : "ERRO_NO_NO",
                     "O nó informou uma inconsistência ou falha interna. Não é possível fornecer uma resposta confiável.");
-            case 503 -> "CONFIRMACAO_INDISPONIVEL".equals(code)
-                    ? new RemoteNodeException(503, code, "A confirmação distribuída por maioria ainda não está disponível. Nenhuma operação foi confirmada.")
-                    : communicationFailure();
+            case 503 -> switch (code) {
+                case "SEM_MAIORIA" -> new RemoteNodeException(503, code, "Não houve confirmação por maioria. A proposta foi cancelada.");
+                case "RESULTADO_INCERTO" -> new RemoteNodeException(503, code, "Existe uma decisão cujo resultado exige verificação. Não repita automaticamente a operação.", proposalId);
+                case "OPERACAO_PENDENTE", "CANCELAMENTO_PENDENTE" -> new RemoteNodeException(503, code, "Existe uma proposta que exige resolução antes de novas escritas.", proposalId);
+                case "CONFIRMACAO_INDISPONIVEL" -> new RemoteNodeException(503, code, "A confirmação distribuída não está disponível.");
+                default -> communicationFailure();
+            };
             default -> invalidResponse();
         };
     }
@@ -91,5 +112,8 @@ public class NodeHttpClient {
 
     private RemoteNodeException communicationFailure() {
         return new RemoteNodeException(503, "FALHA_DE_COMUNICACAO", "Não foi possível consultar o nó dentro do prazo configurado.");
+    }
+
+    public record WriteResult(int status, JsonNode body) {
     }
 }

@@ -14,9 +14,13 @@ import org.springframework.http.converter.json.MappingJackson2HttpMessageConvert
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import br.edu.ifce.registroimoveis.blockchain.replication.ProposalStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @Component
 public class NodePeerClient {
+    private static final Logger LOG = LoggerFactory.getLogger(NodePeerClient.class);
     private final RestClient http;
     private final PropertyStateReconstructor reconstructor;
     private final ObjectMapper mapper;
@@ -57,10 +61,40 @@ public class NodePeerClient {
         return List.copyOf(chain);
     }
 
+    public ProposalStatus prepare(URI node, BlockProposal proposal) { return send(node, "/internal/proposals", proposal); }
+    public ProposalStatus confirm(URI node, BlockProposal proposal) { return send(node, "/internal/proposals/" + proposal.proposalId() + "/confirm", proposal); }
+    public ProposalStatus cancel(URI node, BlockProposal proposal) { return send(node, "/internal/proposals/" + proposal.proposalId() + "/cancel", proposal); }
+    public ProposalStatus proposalStatus(URI node, String id) { return get(node, "/internal/proposals/" + id, ProposalStatus.class); }
+
+    private ProposalStatus send(URI node, String path, BlockProposal proposal) {
+        try {
+            var receipt = http.post().uri(node.resolve(path)).body(proposal).retrieve()
+                    .onStatus(status -> status.value() != 200, (request, response) -> {
+                        throw new ApiException(response.getStatusCode().value(), "FALHA_DE_REPLICACAO", "A réplica rejeitou ou não confirmou a mensagem de replicação.");
+                    }).body(ProposalStatus.class);
+            if (receipt == null) { throw invalidResponse(); }
+            return receipt;
+        } catch (RestClientException failure) {
+            diagnose(node, path.endsWith("/confirm") ? "confirmacao" : path.endsWith("/cancel") ? "cancelamento" : "preparo",
+                    proposal.proposalId(), failure);
+            Throwable cause = failure;
+            while (cause != null) {
+                if (cause instanceof java.net.ConnectException || cause instanceof java.net.UnknownHostException) {
+                    throw new ApiException(503, "FALHA_DE_CONEXAO", "Não foi possível estabelecer conexão com a réplica.", proposal.proposalId(), failure);
+                }
+                cause = cause.getCause();
+            }
+            throw new ApiException(503, "RESULTADO_REMOTO_INCERTO", "A mensagem pode ter sido processada remotamente; é necessário consultar o estado da proposta.", proposal.proposalId(), failure);
+        }
+    }
+
     private <T> T get(URI node, String path, Class<T> type) {
         try {
             var response = http.get().uri(node.resolve(path)).retrieve()
                     .onStatus(status -> status.value() != 200, (request, result) -> {
+                        if (result.getStatusCode().value() == 404 && type == ProposalStatus.class) {
+                            throw new ApiException(404, "PROPOSTA_NAO_ENCONTRADA", "A proposta não foi encontrada no coordenador consultado.");
+                        }
                         if (result.getStatusCode().value() == 500) {
                             String code = "ERRO_NO_NO";
                             try {
@@ -76,8 +110,18 @@ public class NodePeerClient {
             if (response == null) { throw invalidResponse(); }
             return response;
         } catch (RestClientException exception) {
-            throw new ApiException(503, "FALHA_DE_COMUNICACAO", "Não foi possível consultar o nó dentro do prazo configurado.");
+            String proposalId = type == ProposalStatus.class ? path.substring(path.lastIndexOf('/') + 1) : null;
+            diagnose(node, type == ProposalStatus.class ? "consulta-proposta" : "consulta", proposalId, exception);
+            throw new ApiException(503, "FALHA_DE_COMUNICACAO", "Não foi possível consultar o nó dentro do prazo configurado.", proposalId, exception);
         }
+    }
+
+    private void diagnose(URI node, String stage, String proposalId, RestClientException failure) {
+        Throwable root = failure;
+        while (root.getCause() != null && root.getCause() != root) { root = root.getCause(); }
+        // Não registra corpo, nomes, endereços ou mensagens arbitrárias do servidor remoto.
+        LOG.warn("Falha HTTP: destino={}, etapa={}, proposta={}, tipo={}, causa={}",
+                node, stage, proposalId, failure.getClass().getName(), root.getClass().getName());
     }
 
     private ApiException invalidResponse() {

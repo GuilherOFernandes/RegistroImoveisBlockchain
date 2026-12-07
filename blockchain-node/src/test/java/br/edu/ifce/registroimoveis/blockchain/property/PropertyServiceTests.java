@@ -55,14 +55,14 @@ class PropertyServiceTests extends PropertyTestSupport {
 
     @Test
     void unicodeNormalizationAndWhitespaceRulesAreConsistentAcrossAllOperations() {
-        service.registerLocal(new RegisterPropertyRequest(" i\u0301mv  01 ", " Rua  A,\t100 ", " Jose\u0301   Silva "));
-        assertThat(service.list().getFirst().imovelId()).isEqualTo("ÍMV 01");
+        service.registerLocal(new RegisterPropertyRequest(" imv-01 ", " Rua  A,\t100 ", " Jose\u0301   Silva "));
+        assertThat(service.list().getFirst().imovelId()).isEqualTo("IMV-01");
         assertThat(service.list().getFirst().endereco()).isEqualTo("Rua A, 100");
         assertThat(service.list().getFirst().proprietario()).isEqualTo("José Silva");
-        assertRejected(DUPLICATE_PROPERTY, () -> service.registerLocal(registration("ÍMV 01", "Ana")));
-        assertRejected(SAME_OWNER, () -> service.transferLocal(new TransferPropertyRequest("íMv 01", " JOSÉ\u00a0SILVA ")));
-        service.transferLocal(new TransferPropertyRequest("ÍMV 01", "Ana"));
-        assertThat(service.history(" i\u0301mv 01 ")).hasSize(2);
+        assertRejected(DUPLICATE_PROPERTY, () -> service.registerLocal(registration("IMV-01", "Ana")));
+        assertRejected(SAME_OWNER, () -> service.transferLocal(new TransferPropertyRequest("iMv-01", " JOSÉ\u00a0SILVA ")));
+        service.transferLocal(new TransferPropertyRequest("IMV-01", "Ana"));
+        assertThat(service.history(" imv-01 ")).hasSize(2);
     }
 
     @Test

@@ -7,13 +7,18 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "blockchain")
 public record BlockchainProperties(URI coordinatorUrl, List<URI> replicaUrls, String coordinatorId,
-                                   List<String> replicaIds, Duration connectTimeout, Duration readTimeout) {
+                                   List<String> replicaIds, Duration connectTimeout, Duration readTimeout, Duration writeTimeout) {
+    public BlockchainProperties(URI coordinatorUrl, List<URI> replicaUrls, String coordinatorId,
+                                List<String> replicaIds, Duration connectTimeout, Duration readTimeout) {
+        this(coordinatorUrl, replicaUrls, coordinatorId, replicaIds, connectTimeout, readTimeout, readTimeout);
+    }
+    @org.springframework.boot.context.properties.bind.ConstructorBinding
     public BlockchainProperties {
         replicaUrls = List.copyOf(replicaUrls);
         replicaIds = List.copyOf(replicaIds);
         if (coordinatorUrl == null || coordinatorId == null || replicaUrls.size() != 2 || replicaIds.size() != 2
                 || connectTimeout == null || readTimeout == null || connectTimeout.isZero() || connectTimeout.isNegative()
-                || readTimeout.isZero() || readTimeout.isNegative()) {
+                || readTimeout.isZero() || readTimeout.isNegative() || writeTimeout == null || writeTimeout.isZero() || writeTimeout.isNegative()) {
             throw new IllegalArgumentException("Configure um coordenador, duas réplicas e limites de tempo positivos.");
         }
     }

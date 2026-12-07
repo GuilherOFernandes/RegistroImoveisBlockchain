@@ -15,6 +15,9 @@ import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -133,5 +136,32 @@ class NodePeerClientTests {
         var restored = mapper.readValue(mapper.writeValueAsBytes(new BlockProposal(candidate)), BlockProposal.class);
         assertThat(restored.block()).isEqualTo(candidate);
         assertThat(blockchain.size()).isEqualTo(1);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void prepareTimeoutPreservesCauseAndLogsOnlyCommunicationMetadata(CapturedOutput output) throws Exception {
+        delay = 1500;
+        client = new NodePeerClient(new NodeHttpProperties(Duration.ofMillis(200), Duration.ofMillis(200)), mapper, reconstructor);
+        var candidate = blockchain.createCandidate(mapper.readTree("{\"proprietario\":\"ProprietarioPrivado\"}"));
+        var proposal = new BlockProposal(candidate.hash(), java.util.UUID.randomUUID().toString(), candidate);
+        assertThatThrownBy(() -> client.prepare(base, proposal)).isInstanceOfSatisfying(ApiException.class, error -> {
+            assertThat(error.code()).isEqualTo("RESULTADO_REMOTO_INCERTO");
+            assertThat(error.getCause()).isInstanceOf(org.springframework.web.client.RestClientException.class);
+            assertThat(error.proposalId()).isEqualTo(candidate.hash());
+        });
+        assertThat(output.getOut()).contains(base.toString(), "etapa=preparo", candidate.hash(), "HttpTimeoutException")
+                .doesNotContain("ProprietarioPrivado");
+    }
+
+    @Test
+    void refusedPreparationConnectionIsDefinitiveAndRetainsOriginalCause() throws Exception {
+        server.stop(0);
+        var candidate = blockchain.createCandidate(mapper.readTree("{\"teste\":true}"));
+        var proposal = new BlockProposal(candidate.hash(), java.util.UUID.randomUUID().toString(), candidate);
+        assertThatThrownBy(() -> client.prepare(base, proposal)).isInstanceOfSatisfying(ApiException.class, error -> {
+            assertThat(error.code()).isEqualTo("FALHA_DE_CONEXAO");
+            assertThat(error.getCause()).isInstanceOf(org.springframework.web.client.RestClientException.class);
+        });
     }
 }

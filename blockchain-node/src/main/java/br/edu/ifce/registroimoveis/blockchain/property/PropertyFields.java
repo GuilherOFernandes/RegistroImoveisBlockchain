@@ -20,7 +20,12 @@ final class PropertyFields {
     }
 
     static String identifier(String value) {
-        return comparisonKey(required(value, "O identificador do imóvel"));
+        var normalized = required(value, "O identificador do imóvel");
+        if (!normalized.matches("[A-Za-z0-9_-]+")) {
+            throw new PropertyDomainException(PropertyDomainException.Code.INVALID_INPUT,
+                    "O identificador deve conter somente letras ASCII, números, hífen ou underscore.");
+        }
+        return comparisonKey(normalized);
     }
 
     static boolean sameOwner(String first, String second) {

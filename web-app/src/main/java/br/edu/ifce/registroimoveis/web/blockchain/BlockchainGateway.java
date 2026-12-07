@@ -69,12 +69,12 @@ public class BlockchainGateway {
         }, "api", "blockchain", "validate");
     }
 
-    public void register(RegistrationInput request) {
-        http.post(uri(settings.coordinatorUrl(), "api", "properties"), request);
+    public NodeHttpClient.WriteResult register(RegistrationInput request) {
+        return http.post(uri(settings.coordinatorUrl(), "api", "properties"), request);
     }
 
-    public void transfer(String id, TransferInput request) {
-        http.post(uri(settings.coordinatorUrl(), "api", "properties", id, "transfer"), request);
+    public NodeHttpClient.WriteResult transfer(String id, TransferInput request) {
+        return http.post(uri(settings.coordinatorUrl(), "api", "properties", id, "transfer"), request);
     }
 
     public List<NodeStatus> nodes() {

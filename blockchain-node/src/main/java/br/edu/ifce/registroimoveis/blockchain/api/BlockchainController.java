@@ -8,6 +8,8 @@ import br.edu.ifce.registroimoveis.blockchain.core.ValidationResult;
 import br.edu.ifce.registroimoveis.blockchain.property.*;
 import java.util.List;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.ResponseEntity;
+import br.edu.ifce.registroimoveis.blockchain.replication.MajorityCoordinator;
 
 @RestController
 @RequestMapping("/api")
@@ -17,14 +19,16 @@ public class BlockchainController {
     private final PropertyService properties;
     private final PropertyStateReconstructor reconstructor;
     private final NodeProperties node;
+    private final MajorityCoordinator majority;
 
     public BlockchainController(BlockchainService blockchain, BlockchainValidator validator, PropertyService properties,
-                                PropertyStateReconstructor reconstructor, NodeProperties node) {
+                                PropertyStateReconstructor reconstructor, NodeProperties node, MajorityCoordinator majority) {
         this.blockchain = blockchain;
         this.validator = validator;
         this.properties = properties;
         this.reconstructor = reconstructor;
         this.node = node;
+        this.majority = majority;
     }
 
     @GetMapping("/properties")
@@ -48,28 +52,21 @@ public class BlockchainController {
     }
 
     @PostMapping("/properties")
-    public void register(@RequestBody RegisterPropertyRequest request) {
+    public ResponseEntity<MajorityCoordinator.ConfirmedOperation> register(@RequestBody RegisterPropertyRequest request) {
         requireCoordinator();
-        properties.prepareRegistration(request);
-        confirmationUnavailable();
+        return ResponseEntity.status(201).body(majority.register(request));
     }
 
     @PostMapping("/properties/{id}/transfer")
-    public void transfer(@PathVariable String id, @RequestBody TransferInput request) {
+    public MajorityCoordinator.ConfirmedOperation transfer(@PathVariable String id, @RequestBody TransferInput request) {
         requireCoordinator();
-        properties.prepareTransfer(new TransferPropertyRequest(id, request.novoProprietario()));
-        confirmationUnavailable();
+        return majority.transfer(new TransferPropertyRequest(id, request.novoProprietario()));
     }
 
     private void requireCoordinator() {
         if (node.role() != NodeProperties.Role.COORDENADOR) {
             throw new ApiException(409, "FUNCAO_INCOMPATIVEL", "Somente o coordenador pode receber operações de escrita imobiliária.");
         }
-    }
-
-    private void confirmationUnavailable() {
-        throw new ApiException(503, "CONFIRMACAO_INDISPONIVEL",
-                "A confirmação distribuída por maioria ainda não está disponível. Nenhuma operação foi confirmada.");
     }
 
     public record TransferInput(String novoProprietario) {

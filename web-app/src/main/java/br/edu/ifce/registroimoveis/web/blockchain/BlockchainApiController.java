@@ -23,9 +23,13 @@ public class BlockchainApiController {
     @GetMapping("/nodes")
     public List<BlockchainGateway.NodeStatus> nodes() { return gateway.nodes(); }
     @PostMapping("/properties")
-    public void register(@RequestBody BlockchainGateway.RegistrationInput request) { gateway.register(request); }
+    public ResponseEntity<JsonNode> register(@RequestBody BlockchainGateway.RegistrationInput request) { return writeResponse(gateway.register(request)); }
     @PostMapping("/properties/{id}/transfer")
-    public void transfer(@PathVariable String id, @RequestBody BlockchainGateway.TransferInput request) { gateway.transfer(id, request); }
+    public ResponseEntity<JsonNode> transfer(@PathVariable String id, @RequestBody BlockchainGateway.TransferInput request) { return writeResponse(gateway.transfer(id, request)); }
+
+    private ResponseEntity<JsonNode> writeResponse(NodeHttpClient.WriteResult result) {
+        return ResponseEntity.status(result.status()).body(result.body());
+    }
 
     private ResponseEntity<JsonNode> response(BlockchainGateway.QueryResult result) {
         return ResponseEntity.ok().header("X-Blockchain-Node", result.nodeId()).body(result.body());

@@ -26,7 +26,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     ResponseEntity<Object> api(ApiException exception) {
-        return error(exception.status(), exception.code(), exception.getMessage());
+        return ResponseEntity.status(exception.status()).body(new ApiError(exception.code(), exception.getMessage(), exception.proposalId()));
     }
 
     @ExceptionHandler(Exception.class)

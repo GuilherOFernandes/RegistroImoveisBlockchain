@@ -23,8 +23,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import br.edu.ifce.registroimoveis.blockchain.replication.*;
+import br.edu.ifce.registroimoveis.blockchain.communication.NodePeerClient;
 
 class BlockchainControllerTests {
+    @ParameterizedTest
+    @ValueSource(strings = {"A/B", "A\\B", "A B", "A%B", "A?B", "A#B", "ÁBC"})
+    void incompatibleRegistrationIdentifierReturnsStandardBadRequest(String id) throws Exception {
+        var body = mapper.createObjectNode().put("imovelId", id).put("endereco", "São João").put("proprietario", "José");
+        mvc.perform(post("/api/properties").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(body)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
+        assertThat(blockchain.size()).isEqualTo(1);
+    }
     final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     final HashGenerator hashes = new HashGenerator();
     final GenesisBlockFactory genesis = new GenesisBlockFactory(hashes);
@@ -38,8 +48,10 @@ class BlockchainControllerTests {
     void setup() { mvc = api(blockchain, NodeProperties.Role.COORDENADOR); }
 
     MockMvc api(BlockchainService source, NodeProperties.Role role) {
-        var node = new NodeProperties("NO-TESTE", role, URI.create("http://coordenador:8080"), List.of(), Path.of("data"));
-        return MockMvcBuilders.standaloneSetup(new BlockchainController(source, validator, properties, reconstructor, node), new NodeInfoController(node))
+        var node = new NodeProperties("NO-TESTE", role, URI.create("http://coordenador:8080"), List.of(), Path.of("data"), "NO-TESTE");
+        var store = new ProposalStore(node, blockchain, properties, reconstructor);
+        var majority = new MajorityCoordinator(node, store, properties, mock(NodePeerClient.class));
+        return MockMvcBuilders.standaloneSetup(new BlockchainController(source, validator, properties, reconstructor, node, majority), new NodeInfoController(node))
                 .setControllerAdvice(new ApiExceptionHandler())
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper)).build();
     }
@@ -73,11 +85,11 @@ class BlockchainControllerTests {
     }
 
     @Test
-    void coordinatorValidatesRegistrationButNeverAppendsOrReturnsSuccess() throws Exception {
+    void coordinatorWithoutReplicaStorageCannotAppendOrReturnSuccess() throws Exception {
         var before = blockchain.chain();
         mvc.perform(post("/api/properties").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"imovelId\":\"IMV001\",\"endereco\":\"Rua A\",\"proprietario\":\"Maria\"}"))
-                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.codigo").value("CONFIRMACAO_INDISPONIVEL"));
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.codigo").value("SEM_MAIORIA"));
         assertThat(blockchain.chain()).isEqualTo(before);
         mvc.perform(post("/api/properties").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
@@ -89,7 +101,7 @@ class BlockchainControllerTests {
         properties.registerLocal(new RegisterPropertyRequest("IMV001", "Rua A", "Maria"));
         var before = blockchain.chain();
         mvc.perform(post("/api/properties/IMV001/transfer").contentType(MediaType.APPLICATION_JSON).content("{\"novoProprietario\":\"João\"}"))
-                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.codigo").value("CONFIRMACAO_INDISPONIVEL"));
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.codigo").value("SEM_MAIORIA"));
         assertThat(blockchain.chain()).isEqualTo(before);
         mvc.perform(post("/api/properties/IMV001/transfer").contentType(MediaType.APPLICATION_JSON).content("{\"novoProprietario\":\"Maria\"}"))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.codigo").value("PROPRIETARIO_INALTERADO"));

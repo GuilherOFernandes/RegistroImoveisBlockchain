@@ -7,7 +7,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "blockchain.node")
 public record NodeProperties(String id, Role role, URI coordinatorUrl,
-                             List<URI> replicaUrls, Path storageDirectory) {
+                             List<URI> replicaUrls, Path storageDirectory, String coordinatorId) {
+    public NodeProperties {
+        if (coordinatorId == null || coordinatorId.isBlank()) { coordinatorId = "BLOCKCHAIN-01"; }
+    }
+
     public enum Role {
         COORDENADOR, REPLICA
     }
