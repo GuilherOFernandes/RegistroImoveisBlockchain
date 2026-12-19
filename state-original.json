@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "nodeId": "BLOCKCHAIN-03",
+  "role": "REPLICA",
+  "storageEpoch": "bb719859-7e43-405d-99e3-60e6e9f25133",
+  "activated": true,
+  "coordinatorEpoch": "454655e3-971f-4ad6-91a1-cb75b4680dee",
+  "chain": [
+    {
+      "index": 0,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "data": {
+        "description": "Registro de Imóveis com Blockchain",
+        "type": "GENESIS"
+      },
+      "previousHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hash": "c9c8fade2a1656a915ddfc2cedaed79696bf6057349a124659c63adbfcdf39c5"
+    },
+    {
+      "index": 1,
+      "timestamp": "2026-12-08T17:09:32.563835061Z",
+      "data": {
+        "endereco": "Rua Teste, 100",
+        "imovelId": "TESTE008",
+        "operacao": "CADASTRO",
+        "proprietario": "Maria Silva"
+      },
+      "previousHash": "c9c8fade2a1656a915ddfc2cedaed79696bf6057349a124659c63adbfcdf39c5",
+      "hash": "f626177a44649a5b5d429e67ed42e98f02299bf3b3ae03973fac334a6490b00f"
+    }
+  ],
+  "proposals": [
+    {
+      "proposal": {
+        "proposalId": "f626177a44649a5b5d429e67ed42e98f02299bf3b3ae03973fac334a6490b00f",
+        "coordinatorEpoch": "454655e3-971f-4ad6-91a1-cb75b4680dee",
+        "block": {
+          "index": 1,
+          "timestamp": "2026-12-08T17:09:32.563835061Z",
+          "data": {
+            "endereco": "Rua Teste, 100",
+            "imovelId": "TESTE008",
+            "operacao": "CADASTRO",
+            "proprietario": "ADULTERADO"
+          },
+          "previousHash": "c9c8fade2a1656a915ddfc2cedaed79696bf6057349a124659c63adbfcdf39c5",
+          "hash": "f626177a44649a5b5d429e67ed42e98f02299bf3b3ae03973fac334a6490b00f"
+        }
+      },
+      "state": "CONFIRMED",
+      "resolutionRequired": false,
+      "votes": [],
+      "targets": []
+    }
+  ]
+}
